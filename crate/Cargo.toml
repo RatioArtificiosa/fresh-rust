@@ -1,13 +1,16 @@
 [package]
-name = "fresh-ring-buffer"
+name = "ringbuf"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.100.1"
-description = "A safe, fixed-capacity ring buffer for FreshRust."
+description = "A no_std, const-generic, fixed-capacity FIFO ring buffer."
 license = "MIT"
 publish = false
 
 [dependencies]
+
+[dev-dependencies]
+proptest = "1"
 
 [lints.rust]
 unsafe_code = "forbid"

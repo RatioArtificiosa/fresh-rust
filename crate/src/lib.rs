@@ -1,223 +1,425 @@
-//! A small, safe, fixed-capacity ring buffer.
+//! A `no_std`, const-generic, fixed-capacity FIFO ring buffer.
 //!
-//! [`RingBuffer`] stores at most `capacity` items in FIFO order. Pushing into
-//! a full buffer evicts the oldest item and returns it to the caller.
+//! `RingBuf<T, N>` stores up to `N` values in first-in, first-out order.
+//! Capacity is part of the type, and `N = 0` is rejected at compile time.
+//!
+//! # Examples
+//!
+//! ```
+//! use ringbuf::RingBuf;
+//!
+//! let mut buffer: RingBuf<u8, 3> = RingBuf::new();
+//! assert_eq!(buffer.push(1), Ok(()));
+//! assert_eq!(buffer.push(2), Ok(()));
+//! assert_eq!(buffer.push(3), Ok(()));
+//!
+//! let rejected = buffer.push(4).unwrap_err();
+//! assert_eq!(rejected.0, 4);
+//!
+//! assert_eq!(buffer.pop(), Some(1));
+//! buffer.push(4).unwrap();
+//! assert_eq!(buffer.iter().copied().collect::<Vec<_>>(), vec![2, 3, 4]);
+//! ```
 
+#![no_std]
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
-use std::collections::VecDeque;
-
 /// A fixed-capacity FIFO ring buffer.
 ///
-/// Pushing into a full buffer evicts the oldest item and returns it. A
-/// zero-capacity buffer stores nothing and returns every pushed item as
-/// evicted.
+/// The buffer stores at most `N` values. Pushing into a full buffer returns
+/// the rejected value inside [`Full`] and leaves the buffer unchanged. Popping
+/// removes and returns the oldest value.
+///
+/// `N` must be greater than zero; constructing a `RingBuf<T, 0>` is a
+/// compile-time error.
 ///
 /// # Examples
 ///
 /// ```
-/// use fresh_ring_buffer::RingBuffer;
+/// use ringbuf::RingBuf;
 ///
-/// let mut buffer = RingBuffer::new(2);
-/// assert_eq!(buffer.push("a"), None);
-/// assert_eq!(buffer.push("b"), None);
-/// assert_eq!(buffer.push("c"), Some("a"));
-/// assert_eq!(buffer.iter().copied().collect::<Vec<_>>(), vec!["b", "c"]);
+/// let mut buffer: RingBuf<u8, 2> = RingBuf::new();
+/// assert_eq!(buffer.push(10), Ok(()));
+/// assert_eq!(buffer.push(20), Ok(()));
+/// assert!(buffer.is_full());
+///
+/// let err = buffer.push(30).unwrap_err();
+/// assert_eq!(err.0, 30);
+/// assert_eq!(buffer.pop(), Some(10));
+/// assert_eq!(buffer.pop(), Some(20));
+/// assert_eq!(buffer.pop(), None);
 /// ```
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RingBuffer<T> {
-    items: VecDeque<T>,
-    capacity: usize,
+///
+/// A zero-capacity buffer is rejected at compile time:
+///
+/// ```compile_fail
+/// use ringbuf::RingBuf;
+///
+/// let _buffer: RingBuf<u8, 0> = RingBuf::new();
+/// ```
+pub struct RingBuf<T, const N: usize> {
+    buf: [Option<T>; N],
+    head: usize,
+    len: usize,
 }
 
-impl<T> RingBuffer<T> {
-    /// Creates an empty buffer that can hold at most `capacity` items.
-    #[must_use]
-    pub fn new(capacity: usize) -> Self {
-        Self {
-            items: VecDeque::with_capacity(capacity),
-            capacity,
-        }
-    }
-
-    /// Returns the maximum number of items the buffer can hold.
-    #[must_use]
-    pub fn capacity(&self) -> usize {
-        self.capacity
-    }
-
-    /// Returns the number of items currently stored.
-    #[must_use]
-    pub fn len(&self) -> usize {
-        self.items.len()
-    }
-
-    /// Returns `true` when no items are stored.
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.items.is_empty()
-    }
-
-    /// Returns `true` when the buffer is at capacity.
+impl<T, const N: usize> RingBuf<T, N> {
+    /// Creates an empty ring buffer.
     ///
-    /// A zero-capacity buffer is always full.
-    #[must_use]
-    pub fn is_full(&self) -> bool {
-        self.items.len() == self.capacity
+    /// # Compile-time checks
+    ///
+    /// A `const` assertion rejects `N = 0`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use ringbuf::RingBuf;
+    ///
+    /// let buffer: RingBuf<u8, 4> = RingBuf::new();
+    /// assert!(buffer.is_empty());
+    /// assert_eq!(buffer.len(), 0);
+    /// ```
+    pub fn new() -> Self {
+        const {
+            assert!(N > 0, "RingBuf capacity N must be greater than zero");
+        }
+        Self {
+            buf: [const { None }; N],
+            head: 0,
+            len: 0,
+        }
     }
 
     /// Pushes `value` to the back of the buffer.
     ///
-    /// Returns the evicted oldest item when the buffer was already full, or
-    /// `None` when there was room.
-    pub fn push(&mut self, value: T) -> Option<T> {
-        if self.capacity == 0 {
-            return Some(value);
+    /// Returns `Ok(())` when there is room. When the buffer is full, returns
+    /// `Err(Full(value))` with the rejected value and leaves the buffer
+    /// unchanged.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use ringbuf::RingBuf;
+    ///
+    /// let mut buffer: RingBuf<u8, 2> = RingBuf::new();
+    /// assert_eq!(buffer.push(1), Ok(()));
+    /// assert_eq!(buffer.push(2), Ok(()));
+    ///
+    /// let err = buffer.push(3).unwrap_err();
+    /// assert_eq!(err.0, 3);
+    /// assert_eq!(buffer.len(), 2);
+    /// ```
+    pub fn push(&mut self, value: T) -> Result<(), Full<T>> {
+        if self.is_full() {
+            return Err(Full(value));
         }
 
-        let evicted = if self.items.len() == self.capacity {
-            self.items.pop_front()
-        } else {
-            None
-        };
-
-        self.items.push_back(value);
-        evicted
+        let mut tail = self.head + self.len;
+        if tail >= N {
+            tail -= N;
+        }
+        self.buf[tail] = Some(value);
+        self.len += 1;
+        Ok(())
     }
 
-    /// Removes and returns the oldest item, or `None` when empty.
+    /// Removes and returns the oldest value, or `None` when the buffer is
+    /// empty.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use ringbuf::RingBuf;
+    ///
+    /// let mut buffer: RingBuf<u8, 2> = RingBuf::new();
+    /// buffer.push(1).unwrap();
+    /// buffer.push(2).unwrap();
+    ///
+    /// assert_eq!(buffer.pop(), Some(1));
+    /// assert_eq!(buffer.pop(), Some(2));
+    /// assert_eq!(buffer.pop(), None);
+    /// ```
     pub fn pop(&mut self) -> Option<T> {
-        self.items.pop_front()
+        if self.len == 0 {
+            return None;
+        }
+
+        let value = self.buf[self.head].take();
+        self.head += 1;
+        if self.head == N {
+            self.head = 0;
+        }
+        self.len -= 1;
+        value
     }
 
-    /// Returns a reference to the oldest item without removing it.
+    /// Returns the number of values currently stored.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use ringbuf::RingBuf;
+    ///
+    /// let mut buffer: RingBuf<u8, 2> = RingBuf::new();
+    /// assert_eq!(buffer.len(), 0);
+    /// buffer.push(1).unwrap();
+    /// assert_eq!(buffer.len(), 1);
+    /// ```
     #[must_use]
-    pub fn front(&self) -> Option<&T> {
-        self.items.front()
+    pub fn len(&self) -> usize {
+        self.len
     }
 
-    /// Returns a reference to the newest item without removing it.
+    /// Returns `true` when no values are stored.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use ringbuf::RingBuf;
+    ///
+    /// let mut buffer: RingBuf<u8, 2> = RingBuf::new();
+    /// assert!(buffer.is_empty());
+    /// buffer.push(1).unwrap();
+    /// assert!(!buffer.is_empty());
+    /// ```
     #[must_use]
-    pub fn back(&self) -> Option<&T> {
-        self.items.back()
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
     }
 
-    /// Removes all items while keeping the configured capacity.
+    /// Returns `true` when the buffer holds `N` values.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use ringbuf::RingBuf;
+    ///
+    /// let mut buffer: RingBuf<u8, 1> = RingBuf::new();
+    /// assert!(!buffer.is_full());
+    /// buffer.push(1).unwrap();
+    /// assert!(buffer.is_full());
+    /// ```
+    #[must_use]
+    pub fn is_full(&self) -> bool {
+        self.len == N
+    }
+
+    /// Returns the buffer capacity `N`.
+    ///
+    /// This is a `const fn`, so it can be called in constant contexts.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use ringbuf::RingBuf;
+    ///
+    /// const fn capacity_of<T, const N: usize>(buffer: &RingBuf<T, N>) -> usize {
+    ///     buffer.capacity()
+    /// }
+    ///
+    /// let buffer: RingBuf<u8, 4> = RingBuf::new();
+    /// assert_eq!(capacity_of(&buffer), 4);
+    /// ```
+    #[must_use]
+    pub const fn capacity(&self) -> usize {
+        N
+    }
+
+    /// Returns an iterator over the stored values from oldest to newest.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use ringbuf::RingBuf;
+    ///
+    /// let mut buffer: RingBuf<u8, 3> = RingBuf::new();
+    /// buffer.push(1).unwrap();
+    /// buffer.push(2).unwrap();
+    /// buffer.push(3).unwrap();
+    /// assert_eq!(buffer.pop(), Some(1));
+    /// buffer.push(4).unwrap();
+    ///
+    /// assert_eq!(buffer.iter().copied().collect::<Vec<_>>(), vec![2, 3, 4]);
+    /// ```
+    pub fn iter(&self) -> impl Iterator<Item = &T> {
+        self.buf[self.head..]
+            .iter()
+            .chain(self.buf[..self.head].iter())
+            .filter_map(Option::as_ref)
+    }
+
+    /// Removes all values, leaving the buffer empty with the same capacity.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use ringbuf::RingBuf;
+    ///
+    /// let mut buffer: RingBuf<u8, 2> = RingBuf::new();
+    /// buffer.push(1).unwrap();
+    /// buffer.push(2).unwrap();
+    /// buffer.clear();
+    ///
+    /// assert!(buffer.is_empty());
+    /// assert_eq!(buffer.len(), 0);
+    /// assert_eq!(buffer.capacity(), 2);
+    /// ```
     pub fn clear(&mut self) {
-        self.items.clear();
-    }
-
-    /// Iterates over items from oldest to newest.
-    pub fn iter(&self) -> impl Iterator<Item = &T> + '_ {
-        self.items.iter()
-    }
-}
-
-impl<T> IntoIterator for RingBuffer<T> {
-    type Item = T;
-    type IntoIter = std::collections::vec_deque::IntoIter<T>;
-
-    fn into_iter(self) -> Self::IntoIter {
-        self.items.into_iter()
+        for slot in &mut self.buf {
+            *slot = None;
+        }
+        self.head = 0;
+        self.len = 0;
     }
 }
 
-impl<'a, T> IntoIterator for &'a RingBuffer<T> {
-    type Item = &'a T;
-    type IntoIter = std::collections::vec_deque::Iter<'a, T>;
-
-    fn into_iter(self) -> Self::IntoIter {
-        self.items.iter()
+/// Creates an empty buffer with capacity `N`.
+///
+/// # Examples
+///
+/// ```
+/// use ringbuf::RingBuf;
+///
+/// let buffer: RingBuf<u8, 4> = RingBuf::default();
+/// assert!(buffer.is_empty());
+/// assert_eq!(buffer.capacity(), 4);
+/// ```
+impl<T, const N: usize> Default for RingBuf<T, N> {
+    fn default() -> Self {
+        Self::new()
     }
 }
+
+/// Error returned by [`RingBuf::push`] when the buffer is full.
+///
+/// The rejected value is stored in the public field and can be recovered with
+/// field access or pattern matching.
+///
+/// # Examples
+///
+/// ```
+/// use ringbuf::{Full, RingBuf};
+///
+/// let mut buffer: RingBuf<u8, 1> = RingBuf::new();
+/// buffer.push(7).unwrap();
+///
+/// let err = buffer.push(9).unwrap_err();
+/// assert_eq!(err.0, 9);
+///
+/// let Full(value) = err;
+/// assert_eq!(value, 9);
+/// ```
+#[derive(Debug, PartialEq, Eq)]
+pub struct Full<T>(pub T);
+
+/// Formats the error using the rejected value's [`Debug`] representation.
+///
+/// # Examples
+///
+/// ```
+/// use ringbuf::Full;
+///
+/// let err = Full(42);
+/// assert_eq!(format!("{err}"), "ring buffer is full; rejected value: 42");
+/// ```
+impl<T: core::fmt::Debug> core::fmt::Display for Full<T> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(f, "ring buffer is full; rejected value: {:?}", self.0)
+    }
+}
+
+/// Implements [`core::error::Error`] for buffers whose rejected value is
+/// [`Debug`].
+///
+/// # Examples
+///
+/// ```
+/// use ringbuf::Full;
+///
+/// fn assert_error<E: core::error::Error>() {}
+/// assert_error::<Full<u8>>();
+/// ```
+impl<T: core::fmt::Debug> core::error::Error for Full<T> {}
 
 #[cfg(test)]
 mod tests {
-    use super::RingBuffer;
+    use super::{Full, RingBuf};
 
     #[test]
-    fn new_buffer_is_empty() {
-        let buffer: RingBuffer<u8> = RingBuffer::new(3);
+    fn wraparound_preserves_fifo_order() {
+        let mut buffer: RingBuf<u8, 4> = RingBuf::new();
 
-        assert_eq!(buffer.capacity(), 3);
-        assert_eq!(buffer.len(), 0);
+        assert_eq!(buffer.push(1), Ok(()));
+        assert_eq!(buffer.push(2), Ok(()));
+        assert_eq!(buffer.push(3), Ok(()));
+        assert_eq!(buffer.pop(), Some(1));
+        assert_eq!(buffer.push(4), Ok(()));
+        assert_eq!(buffer.push(5), Ok(()));
+        assert!(buffer.is_full());
+
+        assert_eq!(buffer.pop(), Some(2));
+        assert_eq!(buffer.push(6), Ok(()));
+        assert_eq!(buffer.pop(), Some(3));
+        assert_eq!(buffer.pop(), Some(4));
+        assert_eq!(buffer.pop(), Some(5));
+        assert_eq!(buffer.pop(), Some(6));
         assert!(buffer.is_empty());
-        assert!(!buffer.is_full());
-        assert_eq!(buffer.front(), None);
-        assert_eq!(buffer.back(), None);
     }
 
     #[test]
-    fn push_evicts_oldest_when_full() {
-        let mut buffer = RingBuffer::new(2);
+    fn push_full_returns_rejected_value() {
+        let mut buffer: RingBuf<u8, 2> = RingBuf::new();
 
-        assert_eq!(buffer.push(1), None);
-        assert_eq!(buffer.push(2), None);
+        assert_eq!(buffer.push(10), Ok(()));
+        assert_eq!(buffer.push(20), Ok(()));
         assert!(buffer.is_full());
-        assert_eq!(buffer.push(3), Some(1));
+        assert_eq!(buffer.push(30), Err(Full(30)));
         assert_eq!(buffer.len(), 2);
-        assert_eq!(buffer.front(), Some(&2));
-        assert_eq!(buffer.back(), Some(&3));
-        assert_eq!(buffer.iter().copied().collect::<Vec<_>>(), vec![2, 3]);
+        assert!(buffer.iter().copied().eq([10, 20]));
     }
 
     #[test]
-    fn zero_capacity_buffer_stores_nothing() {
-        let mut buffer = RingBuffer::new(0);
+    fn pop_empty_returns_none() {
+        let mut buffer: RingBuf<u8, 3> = RingBuf::new();
 
+        assert_eq!(buffer.pop(), None);
+        buffer.push(1).unwrap();
+        assert_eq!(buffer.pop(), Some(1));
+        assert_eq!(buffer.pop(), None);
+    }
+
+    #[test]
+    fn iterator_order_after_wraparound() {
+        let mut buffer: RingBuf<u8, 3> = RingBuf::new();
+
+        buffer.push(1).unwrap();
+        buffer.push(2).unwrap();
+        buffer.push(3).unwrap();
+        assert_eq!(buffer.pop(), Some(1));
+        buffer.push(4).unwrap();
+        assert!(buffer.iter().copied().eq([2, 3, 4]));
+
+        assert_eq!(buffer.pop(), Some(2));
+        buffer.push(5).unwrap();
+        assert!(buffer.iter().copied().eq([3, 4, 5]));
+    }
+
+    #[test]
+    fn capacity_one_works() {
+        let mut buffer: RingBuf<u8, 1> = RingBuf::new();
+
+        assert_eq!(buffer.capacity(), 1);
         assert!(buffer.is_empty());
+        assert_eq!(buffer.push(1), Ok(()));
         assert!(buffer.is_full());
-        assert_eq!(buffer.push("x"), Some("x"));
-        assert!(buffer.is_empty());
-        assert_eq!(buffer.pop(), None);
-        assert_eq!(buffer.front(), None);
-    }
-
-    #[test]
-    fn pop_removes_oldest_item() {
-        let mut buffer = RingBuffer::new(3);
-        buffer.push("a");
-        buffer.push("b");
-
-        assert_eq!(buffer.pop(), Some("a"));
         assert_eq!(buffer.len(), 1);
-        assert_eq!(buffer.front(), Some(&"b"));
-        assert_eq!(buffer.pop(), Some("b"));
-        assert_eq!(buffer.pop(), None);
-    }
-
-    #[test]
-    fn clear_keeps_capacity() {
-        let mut buffer = RingBuffer::new(2);
-        buffer.push(10);
-        buffer.push(20);
-
-        buffer.clear();
-
-        assert_eq_capacity_and_emptiness(&buffer, 2);
-        assert_eq!(buffer.push(30), None);
-        assert_eq!(buffer.front(), Some(&30));
-    }
-
-    fn assert_eq_capacity_and_emptiness(buffer: &RingBuffer<i32>, expected_capacity: usize) {
-        assert_eq!(buffer.capacity(), expected_capacity);
+        assert_eq!(buffer.push(2), Err(Full(2)));
+        assert!(buffer.iter().copied().eq([1]));
+        assert_eq!(buffer.pop(), Some(1));
         assert!(buffer.is_empty());
-        assert_eq!(buffer.len(), 0);
-    }
-
-    #[test]
-    fn iteration_runs_oldest_to_newest() {
-        let mut buffer = RingBuffer::new(3);
-        buffer.push(1);
-        buffer.push(2);
-        buffer.push(3);
-        buffer.push(4);
-
-        assert_eq!(
-            (&buffer).into_iter().copied().collect::<Vec<_>>(),
-            vec![2, 3, 4]
-        );
-        assert_eq!(buffer.into_iter().collect::<Vec<_>>(), vec![2, 3, 4]);
+        assert_eq!(buffer.pop(), None);
+        assert_eq!(buffer.push(3), Ok(()));
+        assert_eq!(buffer.pop(), Some(3));
     }
 }

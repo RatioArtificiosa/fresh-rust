@@ -20,7 +20,7 @@ sealed, held-out evaluation set.
 
 | Path | Purpose |
 | --- | --- |
-| `crate/` | `fresh-ring-buffer`, the Rust ring-buffer crate used as a build and verification target |
+| `crate/` | `ringbuf`, the `no_std`, const-generic, fixed-capacity ring-buffer crate used as a build and verification target |
 | `tools/` | Windows-safe Python entry points; data engine pipeline planned |
 | `eval/` | Evaluation harness; `eval/sealed/` is gitignored and must never be committed |
 | `data/` | Dataset cards and manifests only; raw data dumps are gitignored |

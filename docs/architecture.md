@@ -12,7 +12,7 @@ sealed held-out set that is never committed.
 
 | Component | Location | Current state |
 | --- | --- | --- |
-| Ring-buffer crate | `crate/` | Implemented and tested with Rust 1.100.1, edition 2024 |
+| Ring-buffer crate | `crate/` | `ringbuf`: `no_std`, const-generic, fixed-capacity FIFO buffer, tested with Rust 1.100.1, edition 2024 |
 | Data engine | `tools/` | Entry points scaffolded; collection and verification pipeline planned |
 | Dataset report | `tools/dataset_report.py` | Implemented manifest validation and summary |
 | Evaluation harness | `eval/` and `tools/eval.py` | Preflight implemented; scoring planned |
