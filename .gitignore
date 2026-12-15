@@ -1,0 +1,61 @@
+# Rust build output
+/target/
+**/target/
+
+# Local progress notes and scratch files
+PROGRESS.local.md
+*.local.md
+.tmp/
+tmp/
+
+# Secrets and environment files
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+
+# Sealed evaluation data: never commit
+eval/sealed/
+**/eval/sealed/
+
+# Raw data dumps: only cards and manifests belong in data/
+data/raw/
+data/raw/**
+data/dumps/
+data/dumps/**
+data/raw_dumps/
+data/raw_dumps/**
+data/**/*.jsonl
+data/**/*.jsonl.gz
+data/**/*.parquet
+data/**/*.arrow
+*.raw
+*.dump
+
+# Screenshots
+screenshots/
+**/screenshots/
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+build/
+dist/
+
+# Logs
+*.log
+
+# OS and editor
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/

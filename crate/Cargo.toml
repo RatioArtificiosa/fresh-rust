@@ -1,0 +1,14 @@
+[package]
+name = "fresh-ring-buffer"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100.1"
+description = "A safe, fixed-capacity ring buffer for FreshRust."
+license = "MIT"
+publish = false
+
+[dependencies]
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
