@@ -3,10 +3,10 @@
 ## Identity
 
 - **Dataset id:** `freshrust-compiler-verified-repairs`
-- **Version:** `final:b01eb8e5f9265d2d`
+- **Version:** `final:352016ad358db452`
 - **Format:** chat JSONL (`{"messages": [system, user, assistant]}`), shuffled with seed `20261215`
 - **Toolchain:** Rust `1.100.1`, edition `2024` for every pair
-- **Record count:** 1,961 verified pairs
+- **Record count:** 1,960 verified pairs
 
 ## Source and provenance
 
@@ -45,16 +45,16 @@
 - Mutation attempts: 947; accepted: 835; rejected: 112
   (110 `wrong_error_code`, 2 `no_coded_diagnostic`; all recorded, none silent).
 - Direct pairs accepted: 1,526; direct rejections: 0.
-- Assembly: 1,961 verified pairs after dedup (247 near-duplicates and 7 sealed
-  exact-overlap pairs dropped programmatically; eval task count 140 at build
-  time).
+- Assembly: 1,960 verified pairs after dedup (247 near-duplicates and 7 sealed
+  exact-overlap pairs dropped at build time; final six-set audit removed 1
+  additional Eval-Hard exact-overlap pair).
 
 ## Distribution
 
 | Category | Pairs | Share | Notes |
 | --- | --- | --- | --- |
 | A error diagnosis/fix | 622 | 31.7% | 459 mutation pairs (E0308 220, E0599 58, E0433 52, E0277 75, other 54) + 163 multi-error repair pairs |
-| B generation from spec | 311 | 15.9% | 1 pair per seed |
+| B generation from spec | 310 | 15.8% | 1 pair per seed |
 | C modern Rust | 390 | 19.9% | let-chains, LazyLock, `#[expect]`, async closures, `core::error::Error`, never type, const generics, macro hygiene (50), Pin/async cancellation (50) |
 | D ringbuf / fresh API | 156 | 8.0% | ringbuf + async/Pin/cancellation stacks (70), ringbuf API maintenance, documented std APIs |
 | E idiomatic refactor | 97 | 4.9% | includes async/Pin and macro-hygiene refactors |
@@ -72,17 +72,20 @@ Curriculum weighting toward measured blind spots:
 
 Primary diagnostic codes (all pairs): `E0308` 220, `E0599` 58, `E0433` 52,
 `E0277` 75, `E0502/E0499` 14, `E0597/E0515/E0106` 10, `E0382` 7, `E0425` 6,
-`E0507` 5, `E0596` 5, `async_send` 7, `none` (direct pairs) 1,502.
+`E0507` 5, `E0596` 5, `async_send` 7, `none` (direct pairs) 1,501.
 
-Editions: 2024 = 1,961. Sources: synthetic = 1,961. Licenses: MIT = 1,961.
+Editions: 2024 = 1,960. Sources: synthetic = 1,960. Licenses: MIT = 1,960.
 
 ## Deduplication and contamination checks
 
 - Exact dedup: normalized SHA-256 of pair text.
 - Near dedup: 4-token shingle Jaccard >= 0.85 (247 dropped).
-- Sealed eval overlap: programmatic normalized golden hash and Jaccard >= 0.80
-  against the sealed tasks file via the assembler (7 dropped). No sealed content
-  was read or printed; only counts are reported.
+- Sealed eval overlap at seed-build time: programmatic normalized golden hash and
+  Jaccard >= 0.80 against Eval-Core via the assembler (7 dropped).
+- Final six-set assembler audit before training: Core 140, Hard 60, Extreme 60,
+  Titan 100, Abyss 100, Oblivion 60. 1,961 rows checked; 1 exact-overlap row
+  removed from Eval-Hard; smoke subset 50 rows checked, 0 removed. Final row
+  count: 1,960. No sealed text was printed or written into tracked files.
 - The non-sealed dev/task bank (`data/devbank/tasks.jsonl`, 24 tasks) is checked
   for overlap against the sealed tasks file programmatically and is not used for
   training.
@@ -94,28 +97,27 @@ Regex lexical-token estimate (not a model tokenizer):
 | Bucket | Rows |
 | --- | --- |
 | 0-128 | 0 |
-| 129-256 | 206 |
+| 129-256 | 205 |
 | 257-512 | 1,194 |
 | 513-1024 | 528 |
 | 1025-2048 | 33 |
 | 2049-4096 | 0 |
 | 4097+ | 0 |
 
-Max row: 1,687 tokens (row index 1894). Smoke subset (50 pairs, sha256
-`53b98d42aebd3735860595e5fc0e422a8fa424efb68e419702aaf39a1ee9f1cd`):
-max row 1,039 tokens, zero rows above the 4,096 recipe limit.
+Max row: 1,687 tokens (row index 1893). Smoke subset (50 pairs, sha256
+`647c7096b11f57ca31b888175a9dc5631d3ac130a542f9b0587593855e8fefc1`): max row 1,039 tokens, zero rows
+above the 4,096 recipe limit.
 
 ## Hashes
 
-- `chat.jsonl` sha256: `b01eb8e5f9265d2db151529a85afd46658a9fbdfe9de794b128d9c78aea2ae7f`
-- Machine data card sha256: `c340d0e8ef792cd858e110c2bd1c4ac30cf1d698513d37059001b44f35cd237f`
-- Report sha256: `cdb4a3aadaf5107ed598ad5f6883311620ff83fdb7c873c47d660e3dca247ca5`
+- `chat.jsonl` sha256: `352016ad358db4523578c5e5fa32615c623514593440c9a0c815ea58b925db94`
+- Machine data card sha256: `faad9bf21e3984bd89c1f3036f350160e657dcfddd4c07792fbd91774f1d1aa6`
+- Report sha256: `ad6f600dcbf58b4f1a0fd21c9fc0a4ba01508e2ce38584a6167d5d7c198a7118`
 
 ## Known limitations
 
 - Token counts are lexical estimates, not the training tokenizer's counts.
-- The sealed evaluation set was deduplicated against programmatically at build
-  time; final dedup must rerun against all sealed sets before training.
+- Final dedup was rerun against all six sealed sets before training (1 row removed).
 - Mutation seeds are frequency-weighted toward E0308/E0433/E0599/E0277; other
   diagnostic classes appear at maintenance share.
 - Generation/tests/docs pairs have one hidden test suite each; behavioral

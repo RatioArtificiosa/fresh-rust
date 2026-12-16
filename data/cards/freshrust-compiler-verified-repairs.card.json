@@ -2,7 +2,7 @@
   "dataset": "freshrust-compiler-verified-repairs",
   "format": "chat-jsonl",
   "system_prompt": "You are a Rust specialist. Write correct, idiomatic, current Rust (edition 2024, stable toolchain). Prefer safe Rust and minimal diffs. State the root cause in one line, give the corrected code, then explain briefly. Never invent APIs; if code already compiles, say so.",
-  "pair_count": 1961,
+  "pair_count": 1960,
   "shuffle_seed": 20261215,
   "verification": {
     "toolchain": "1.100.1",
@@ -30,12 +30,51 @@
       "eval_exact_overlap": 7,
       "near_duplicate": 247
     },
-    "method": "exact normalized hash + 4-token shingle Jaccard >= 0.80"
+    "method": "exact normalized hash + 4-token shingle Jaccard >= 0.80",
+    "final_six_set_audit": {
+      "threshold": 0.8,
+      "checked_rows": 1961,
+      "removed_rows": 1,
+      "removed": {
+        "set": "hard",
+        "reason": "eval_exact_overlap",
+        "row_index": 1858,
+        "pair_id": "b041::direct",
+        "row_sha256": "35fd15cf02a5606cd17a096ae586659ce7da8c9ecf577a06142db041a7f7e4ec"
+      },
+      "final_rows": 1960,
+      "sets": {
+        "core": {
+          "tasks": 140,
+          "removed": 0
+        },
+        "hard": {
+          "tasks": 60,
+          "removed": 1
+        },
+        "extreme": {
+          "tasks": 60,
+          "removed": 0
+        },
+        "titan": {
+          "tasks": 100,
+          "removed": 0
+        },
+        "abyss": {
+          "tasks": 100,
+          "removed": 0
+        },
+        "oblivion": {
+          "tasks": 60,
+          "removed": 0
+        }
+      }
+    }
   },
   "token_count_method": "regex lexical-token estimate (not model tokenizer)",
   "token_histogram": {
     "0-128": 0,
-    "129-256": 206,
+    "129-256": 205,
     "257-512": 1194,
     "513-1024": 528,
     "1025-2048": 33,
@@ -43,7 +82,7 @@
     "4097+": 0
   },
   "max_row": {
-    "row_index": 1894,
+    "row_index": 1893,
     "tokens": 1687,
     "pair_id": "a248::multi",
     "seed_id": "a248",
@@ -55,7 +94,7 @@
   "distribution": {
     "category": {
       "A": 622,
-      "B": 311,
+      "B": 310,
       "C": 390,
       "D": 156,
       "E": 97,
@@ -64,13 +103,13 @@
       "H": 58
     },
     "edition": {
-      "2024": 1961
+      "2024": 1960
     },
     "license": {
-      "MIT": 1961
+      "MIT": 1960
     },
     "source": {
-      "synthetic": 1961
+      "synthetic": 1960
     },
     "primary_code": {
       "E0106": 4,
@@ -86,7 +125,7 @@
       "E0596": 5,
       "E0599": 58,
       "async_send": 7,
-      "none": 1502
+      "none": 1501
     },
     "target": {
       "E0277": 75,
@@ -103,7 +142,7 @@
       "agent_repair": 129,
       "async_send": 7,
       "docs": 24,
-      "generation": 311,
+      "generation": 310,
       "honesty": 78,
       "modern": 390,
       "multi_error": 163,
@@ -116,7 +155,7 @@
       "agent_repair": 129,
       "break_path": 52,
       "docs": 24,
-      "generation": 311,
+      "generation": 310,
       "honesty": 78,
       "inject_async_send_failure": 7,
       "inject_borrow_conflict": 7,
@@ -142,6 +181,7 @@
     "dedup:eval_exact_overlap": 7,
     "dedup:near_duplicate": 247,
     "mutation:no_coded_diagnostic": 2,
-    "mutation:wrong_error_code": 110
+    "mutation:wrong_error_code": 110,
+    "final_dedup:hard_eval_exact_overlap": 1
   }
 }
