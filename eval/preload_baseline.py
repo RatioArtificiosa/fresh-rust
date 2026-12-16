@@ -4,10 +4,7 @@ import argparse
 import json
 import os
 import re
-import shutil
-import subprocess
 import sys
-import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -17,6 +14,12 @@ from pathlib import Path
 from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from eval.scoring import score_core
+from eval.stats import wilson_interval
+
 DEFAULT_TASKS = REPO_ROOT / "eval" / "sealed" / "tasks.jsonl"
 DEFAULT_OUTPUT = REPO_ROOT / "eval" / "results" / "baseline" / "results.jsonl"
 DEFAULT_SUMMARY = REPO_ROOT / "eval" / "results" / "baseline" / "summary.json"
@@ -138,48 +141,7 @@ def extract_code(output: str) -> tuple[str, str]:
 
 
 def score_code(task: dict[str, Any], code: str) -> dict[str, Any]:
-    sandbox = Path(tempfile.mkdtemp(prefix="freshrust-baseline-"))
-    try:
-        (sandbox / "Cargo.toml").write_text(CARGO_TOML, encoding="utf-8", newline="\n")
-        (sandbox / "src").mkdir()
-        (sandbox / "tests").mkdir()
-        (sandbox / "src" / "lib.rs").write_text(code, encoding="utf-8", newline="\n")
-        hidden_tests = (
-            "#![forbid(unsafe_code)]\n\nuse candidate::*;\n\n" + task["hidden_tests"]
-        )
-        (sandbox / "tests" / "hidden.rs").write_text(
-            hidden_tests, encoding="utf-8", newline="\n"
-        )
-        env = os.environ.copy()
-        env["CARGO_NET_OFFLINE"] = "true"
-        completed = subprocess.run(
-            ["cargo", "test", "--offline", "--quiet"],
-            cwd=sandbox,
-            env=env,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            capture_output=True,
-            timeout=SANDBOX_TIMEOUT_SECONDS,
-            check=False,
-        )
-        return {
-            "passed": completed.returncode == 0,
-            "returncode": completed.returncode,
-            "timeout": False,
-            "stdout": completed.stdout[-8000:],
-            "stderr": completed.stderr[-8000:],
-        }
-    except subprocess.TimeoutExpired as exc:
-        return {
-            "passed": False,
-            "returncode": None,
-            "timeout": True,
-            "stdout": (exc.stdout or b"").decode("utf-8", errors="replace")[-8000:],
-            "stderr": (exc.stderr or b"").decode("utf-8", errors="replace")[-8000:],
-        }
-    finally:
-        shutil.rmtree(sandbox, ignore_errors=True)
+    return score_core(task, code)
 
 
 def usage_tokens(record: dict[str, Any]) -> dict[str, int]:
@@ -224,6 +186,7 @@ def summarize(
         tier_stats = by_tier.setdefault(tier, {"tasks": 0, "passed": 0})
         tier_stats["tasks"] += 1
         tier_stats["passed"] += int(record["score"]["passed"])
+    interval = wilson_interval(passed, len(scored))
     return {
         "model": MODEL_ID,
         "settings": {
@@ -236,6 +199,8 @@ def summarize(
         "scored": len(scored),
         "passed": passed,
         "failed": len(scored) - passed,
+        "passed_rate": interval.rate,
+        "passed_wilson_95": {"low": interval.low, "high": interval.high},
         "by_tier": dict(sorted(by_tier.items())),
         "cost": calculate_cost(records),
     }

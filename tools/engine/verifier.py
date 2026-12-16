@@ -6,6 +6,7 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
+from tools.engine.guards import guard_violations
 from tools.engine.sandbox import (
     CURATED_DENY_LINTS,
     SandboxInputError,
@@ -14,8 +15,6 @@ from tools.engine.sandbox import (
 )
 from tools.engine.seed_loader import Seed
 
-INNER_ALLOW_RE = re.compile(r"#!\s*\[\s*allow\b")
-UNFINISHED_MACRO_RE = re.compile(r"\b(?:todo|unimplemented)\s*!\s*\(")
 PUBLIC_ITEM_RE = re.compile(
     r"\bpub\s+(?:async\s+)?(?:unsafe\s+)?(?:const\s+)?"
     r"(fn|struct|enum|trait|type|const|static|mod)\s+([A-Za-z_][A-Za-z0-9_]*)"
@@ -47,13 +46,8 @@ class VerificationResult:
 
 
 def forbidden_constructs(code: str) -> list[str]:
-    """Return forbidden-construct labels found in Rust source."""
-    found: list[str] = []
-    if INNER_ALLOW_RE.search(code):
-        found.append("inner_allow_attribute")
-    if UNFINISHED_MACRO_RE.search(code):
-        found.append("todo_or_unimplemented_macro")
-    return found
+    """Return forbidden-construct labels found in masked Rust source."""
+    return list(guard_violations(code))
 
 
 def public_api_items(code: str) -> set[str]:

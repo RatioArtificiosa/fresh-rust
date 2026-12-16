@@ -8,6 +8,7 @@ from collections import Counter
 from dataclasses import dataclass
 from typing import Any
 
+from tools.engine.masking import mask_non_code
 from tools.engine.sandbox import (
     SandboxInputError,
     compile_candidate,
@@ -49,152 +50,16 @@ ROOT_CAUSES = {
 INT_LITERAL_RE = re.compile(r"(?<![\w.])(\d+)(?:_[A-Za-z0-9_]+)?")
 PATH_RE = re.compile(r"\b(std|core|ringbuf)::")
 METHOD_RE = re.compile(r"\.([a-z_][a-z0-9_]*)\s*\(")
-RAW_STRING_START_RE = re.compile(r'(?P<prefix>[bc]?)r(?P<hashes>#*)"')
 
-
-def _scan_normal_string(code: str, quote_index: int) -> int:
-    """Return the index just past the closing quote of a normal string."""
-    index = quote_index + 1
-    length = len(code)
-    while index < length:
-        char = code[index]
-        if char == "\\":
-            index += 2
-            continue
-        if char == '"':
-            return index + 1
-        index += 1
-    return length
-
-
-def _scan_char_literal(code: str, quote_index: int) -> int:
-    """Return the index just past a char literal, or quote_index + 1 if none."""
-    length = len(code)
-    index = quote_index + 1
-    if index >= length:
-        return quote_index + 1
-    if code[index] == "\\":
-        index += 2
-        while index < length and code[index] not in "'\n":
-            index += 1
-        if index < length and code[index] == "'":
-            index += 1
-        return index
-    if index + 1 < length and code[index + 1] == "'":
-        return index + 2
-    return quote_index + 1
-
-
-def _mask_non_code(code: str) -> tuple[str, list[tuple[int, int]]]:
-    """Mask comments, strings, and chars with spaces; return string spans.
-
-    Offsets are preserved so regex matches on the masked text map directly to
-    the original source. The returned spans cover full string literal tokens
-    (including any prefix and quotes) for the string-literal operator.
-    """
-    chars = list(code)
-    length = len(code)
-    strings: list[tuple[int, int]] = []
-
-    def mask(start: int, end: int) -> None:
-        for index in range(start, min(end, length)):
-            if chars[index] != "\n":
-                chars[index] = " "
-
-    index = 0
-    while index < length:
-        if code.startswith("//", index):
-            end = code.find("\n", index)
-            end = length if end == -1 else end
-            mask(index, end)
-            index = end
-            continue
-        if code.startswith("/*", index):
-            depth = 1
-            end = index + 2
-            while end < length and depth:
-                if code.startswith("/*", end):
-                    depth += 1
-                    end += 2
-                elif code.startswith("*/", end):
-                    depth -= 1
-                    end += 2
-                else:
-                    end += 1
-            mask(index, end)
-            index = end
-            continue
-        if code[index] in "rbc":
-            previous_ok = index == 0 or not (
-                code[index - 1].isalnum() or code[index - 1] == "_"
-            )
-            if previous_ok:
-                match = RAW_STRING_START_RE.match(code, index)
-                if match is not None:
-                    end_marker = '"' + match.group("hashes")
-                    end = code.find(end_marker, match.end())
-                    end = length if end == -1 else end + len(end_marker)
-                    strings.append((index, end))
-                    mask(index, end)
-                    index = end
-                    continue
-                if (
-                    code[index] in "bc"
-                    and index + 1 < length
-                    and code[index + 1] == '"'
-                ):
-                    end = _scan_normal_string(code, index + 1)
-                    strings.append((index, end))
-                    mask(index, end)
-                    index = end
-                    continue
-        if code[index] == '"':
-            end = _scan_normal_string(code, index)
-            strings.append((index, end))
-            mask(index, end)
-            index = end
-            continue
-        if code[index] == "'":
-            next_char = code[index + 1] if index + 1 < length else ""
-            if next_char and (next_char.isalpha() or next_char == "_"):
-                # A lifetime such as 'a stays code; a char literal like 'a' is masked.
-                if index + 2 < length and code[index + 2] == "'":
-                    mask(index, index + 3)
-                    index += 3
-                else:
-                    index += 1
-                continue
-            end = _scan_char_literal(code, index)
-            if end > index + 1:
-                mask(index, end)
-                index = end
-            else:
-                index += 1
-            continue
-        if (
-            code[index] == "b"
-            and index + 1 < length
-            and code[index + 1] == "'"
-            and (
-                index == 0 or not (code[index - 1].isalnum() or code[index - 1] == "_")
-            )
-        ):
-            end = _scan_char_literal(code, index + 1)
-            if end > index + 2:
-                mask(index, end)
-                index = end
-            else:
-                index += 1
-            continue
-        index += 1
-    return "".join(chars), strings
+# Backward-compatible private alias for existing callers and tests.
+_mask_non_code = mask_non_code
 
 
 INJECTED_SNIPPETS = {
     "E0277": (
         "inject_trait_bound_failure",
         """
-#[allow(dead_code)]
+#[expect(dead_code)]
 fn _freshrust_trait_bound_check() {
     fn require_copy<T: Copy>(_: T) {}
     require_copy(String::from("x"));
@@ -204,7 +69,7 @@ fn _freshrust_trait_bound_check() {
     "E0382": (
         "inject_use_after_move",
         """
-#[allow(dead_code)]
+#[expect(dead_code)]
 fn _freshrust_use_after_move_check() {
     let value = String::from("x");
     let _moved = value;
@@ -215,7 +80,7 @@ fn _freshrust_use_after_move_check() {
     "E0502/E0499": (
         "inject_borrow_conflict",
         """
-#[allow(dead_code)]
+#[expect(dead_code)]
 fn _freshrust_borrow_conflict_check() {
     let mut values = vec![1_u8];
     let shared = &values;
@@ -227,7 +92,7 @@ fn _freshrust_borrow_conflict_check() {
     "E0425": (
         "inject_undefined_value",
         """
-#[allow(dead_code)]
+#[expect(dead_code)]
 fn _freshrust_undefined_value_check() {
     let _ = freshrust_undefined_value;
 }
@@ -236,7 +101,7 @@ fn _freshrust_undefined_value_check() {
     "E0597/E0515/E0106": (
         "inject_local_reference_return",
         """
-#[allow(dead_code)]
+#[expect(dead_code)]
 fn _freshrust_local_reference_check() -> &'static str {
     let value = String::from("x");
     &value
@@ -246,7 +111,7 @@ fn _freshrust_local_reference_check() -> &'static str {
     "E0596": (
         "inject_immutable_mut_borrow",
         """
-#[allow(dead_code)]
+#[expect(dead_code)]
 fn _freshrust_immutable_mut_borrow_check() {
     let value = 1_u8;
     let _ = &mut value;
@@ -256,7 +121,7 @@ fn _freshrust_immutable_mut_borrow_check() {
     "E0507": (
         "inject_move_out_of_reference",
         """
-#[allow(dead_code)]
+#[expect(dead_code)]
 fn _freshrust_move_out_of_reference_check(value: &String) -> String {
     *value
 }
@@ -268,7 +133,7 @@ SECOND_INJECTIONS = {
     "E0502/E0499": (
         "inject_two_mutable_borrows",
         """
-#[allow(dead_code)]
+#[expect(dead_code)]
 fn _freshrust_two_mutable_borrows_check() {
     let mut values = vec![1_u8];
     let first = &mut values;
@@ -280,7 +145,7 @@ fn _freshrust_two_mutable_borrows_check() {
     "E0597/E0515/E0106": (
         "inject_missing_lifetime",
         """
-#[allow(dead_code)]
+#[expect(dead_code)]
 fn _freshrust_missing_lifetime_check(a: &str, b: &str) -> &str {
     if a.len() > b.len() { a } else { b }
 }
@@ -289,7 +154,7 @@ fn _freshrust_missing_lifetime_check(a: &str, b: &str) -> &str {
 }
 
 ASYNC_SEND_SNIPPET = """
-#[allow(dead_code)]
+#[expect(dead_code)]
 fn _freshrust_async_send_check() {
     use std::future::Future;
     use std::pin::Pin;
@@ -377,7 +242,7 @@ def _append_private(code: str, snippet: str) -> str:
 
 
 def _literal_candidates(code: str) -> list[MutationCandidate]:
-    masked, string_spans = _mask_non_code(code)
+    masked, string_spans = mask_non_code(code)
     candidates: list[MutationCandidate] = []
     for index, match in enumerate(INT_LITERAL_RE.finditer(masked)):
         if index >= 4:
@@ -391,7 +256,7 @@ def _literal_candidates(code: str) -> list[MutationCandidate]:
 
 
 def _path_candidates(code: str) -> list[MutationCandidate]:
-    masked, _ = _mask_non_code(code)
+    masked, _ = mask_non_code(code)
     candidates: list[MutationCandidate] = []
     replacements = {"std": "stx", "core": "corx", "ringbuf": "ringbux"}
     for index, match in enumerate(PATH_RE.finditer(masked)):
@@ -404,7 +269,7 @@ def _path_candidates(code: str) -> list[MutationCandidate]:
 
 
 def _method_candidates(code: str) -> list[MutationCandidate]:
-    masked, _ = _mask_non_code(code)
+    masked, _ = mask_non_code(code)
     candidates: list[MutationCandidate] = []
     for index, match in enumerate(METHOD_RE.finditer(masked)):
         if index >= 4:

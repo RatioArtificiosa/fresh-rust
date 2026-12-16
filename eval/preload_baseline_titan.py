@@ -30,6 +30,8 @@ from eval.preload_baseline import (
     usage_tokens,
     utc_timestamp,
 )
+from eval.scoring import score_verify
+from eval.stats import wilson_interval
 
 DEFAULT_TASKS = REPO_ROOT / "eval" / "sealed-titan" / "tasks.jsonl"
 DEFAULT_OUTPUT = REPO_ROOT / "eval" / "results" / "baseline-titan" / "results.jsonl"
@@ -47,15 +49,7 @@ def _load_verify_module() -> Any:
 
 
 def score_titan(task: dict[str, Any], code: str, verify_module: Any) -> dict[str, Any]:
-    result = verify_module.run_task(task, {"src/lib.rs": code})
-    return {
-        "passed": bool(result["ok"]),
-        "stage": result["stage"],
-        "tests_passed": result.get("passed", 0),
-        "tests_failed": result.get("failed", 0),
-        "timed_out": bool(result.get("timed_out", False)),
-        "output": result.get("output", "")[-8000:],
-    }
+    return score_verify(task, code, verify_module)
 
 
 def summarize_titan(
@@ -72,6 +66,7 @@ def summarize_titan(
         )
         tier_stats["tasks"] += 1
         tier_stats["passed"] += int(record["score"]["passed"])
+    interval = wilson_interval(passed, len(scored))
     return {
         "model": MODEL_ID,
         "settings": {
@@ -84,6 +79,8 @@ def summarize_titan(
         "scored": len(scored),
         "passed": passed,
         "failed": len(scored) - passed,
+        "passed_rate": interval.rate,
+        "passed_wilson_95": {"low": interval.low, "high": interval.high},
         "by_tier": dict(sorted(by_tier.items())),
         "cost": calculate_cost(records),
     }
