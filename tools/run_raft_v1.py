@@ -174,6 +174,42 @@ def sample_completion(
         }
 
 
+def validate_seed_additions(seed_paths: list[Path]) -> None:
+    """Refuse additions that lack an explicit seed_id -> hidden-tests mapping."""
+    for path in seed_paths:
+        for line_number, line in enumerate(
+            path.read_text(encoding="utf-8").splitlines(), start=1
+        ):
+            if not line.strip():
+                continue
+            try:
+                record = json.loads(line)
+            except json.JSONDecodeError as exc:
+                raise SystemExit(
+                    f"ERROR: {path}:{line_number}: invalid seed JSON: {exc}; stopping"
+                ) from exc
+            if not isinstance(record, dict):
+                raise SystemExit(
+                    f"ERROR: {path}:{line_number}: seed record is not an object; stopping"
+                )
+            if "messages" in record:
+                raise SystemExit(
+                    f"ERROR: {path}:{line_number}: chat rows without seed_id->tests "
+                    "mapping; stopping"
+                )
+            seed_id = record.get("id")
+            tests = record.get("tests")
+            if not isinstance(seed_id, str) or not seed_id.strip():
+                raise SystemExit(
+                    f"ERROR: {path}:{line_number}: missing seed_id; stopping"
+                )
+            if not isinstance(tests, str) or not tests.strip():
+                raise SystemExit(
+                    f"ERROR: {path}:{line_number}: missing hidden-tests mapping for "
+                    f"seed_id {seed_id!r}; stopping"
+                )
+
+
 def load_prompts(seed_paths: list[Path]) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     with tempfile.TemporaryDirectory(prefix="freshrust-raft-seeds-") as tmp:
         empty_eval = Path(tmp) / "empty_eval.jsonl"
@@ -184,7 +220,15 @@ def load_prompts(seed_paths: list[Path]) -> tuple[list[dict[str, Any]], dict[str
     for pair in result.assembly.kept_pairs:
         seed = seeds.get(pair.seed_id)
         if seed is None:
-            continue
+            raise SystemExit(
+                "ERROR: missing seed_id->tests mapping for generated pair "
+                f"{pair.id} (seed_id {pair.seed_id!r}); stopping"
+            )
+        if not seed.tests.strip():
+            raise SystemExit(
+                "ERROR: missing hidden-tests mapping for seed_id "
+                f"{pair.seed_id!r} (pair {pair.id}); stopping"
+            )
         prompt = (
             pair.user_message
             if hasattr(pair, "user_message")
@@ -292,6 +336,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 2
 
+    validate_seed_additions(args.seed_additions)
     prompts, pipeline_summary = load_prompts(args.seed_additions)
     prompts_total = len(prompts)
     if args.limit is not None:
@@ -447,6 +492,13 @@ def main(argv: list[str] | None = None) -> int:
             "reasoning_effort": args.reasoning_effort or None,
             "system_message": True,
             "source_tag": "raft-v1",
+        },
+        "verifier": {
+            "guards": "masked inner/outer allow and todo/unimplemented clean",
+            "compile": "curated deny lints",
+            "hidden_tests": ">=1 passed, zero failed",
+            "sandbox_env": "allowlisted env only",
+            "keep_rule": "at most 1 per prompt, shortest correct",
         },
         "pipeline_summary": pipeline_summary,
     }
