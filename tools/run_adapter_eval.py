@@ -139,10 +139,11 @@ def call_adapter(
     prompt: str,
     timeout_seconds: float,
     *,
+    model: str = ADAPTER_MODEL,
     max_retries: int = 4,
 ) -> dict[str, Any]:
     payload = {
-        "model": ADAPTER_MODEL,
+        "model": model,
         "messages": [{"role": "user", "content": prompt}],
         "max_tokens": MAX_TOKENS,
         "temperature": TEMPERATURE,
@@ -220,6 +221,8 @@ def compute_summary(
     records: list[dict[str, Any]],
     *,
     wall_time_seconds: float,
+    model: str = ADAPTER_MODEL,
+    v1_results_dir: Path | None = None,
 ) -> dict[str, Any]:
     name = config["name"]
     tasks = load_tasks(config["tasks"])
@@ -275,9 +278,9 @@ def compute_summary(
         tokens["input"] * INPUT_PRICE_PER_M / 1_000_000.0
         + tokens["output"] * OUTPUT_PRICE_PER_M / 1_000_000.0
     )
-    return {
+    summary: dict[str, Any] = {
         "set": name,
-        "model": ADAPTER_MODEL,
+        "model": model,
         "tasks": len(tasks),
         "scored": len(ordered_ids),
         "adapter": adapter_rate,
@@ -307,6 +310,33 @@ def compute_summary(
             "system_message": False,
         },
     }
+    if v1_results_dir is not None:
+        v1_path = v1_results_dir / name / "results.jsonl"
+        v1_records = {record["task_id"]: record for record in load_jsonl(v1_path)}
+        v1_passed = sum(
+            1
+            for task_id in ordered_ids
+            if v1_records.get(task_id, {}).get("score", {}).get("passed")
+        )
+        v1_outcomes = [
+            bool(v1_records.get(task_id, {}).get("score", {}).get("passed"))
+            for task_id in ordered_ids
+        ]
+        mcnemar_v1 = mcnemar_test(v1_outcomes, adapter_outcomes)
+        v1_rate = rate_with_ci(v1_passed, len(ordered_ids))
+        summary["v1"] = v1_rate
+        summary["delta_points_vs_v1"] = round(
+            (adapter_rate["rate"] - v1_rate["rate"]) * 100.0, 4
+        )
+        summary["mcnemar_v1_vs_adapter"] = {
+            "v1_pass_adapter_fail": mcnemar_v1.base_pass_adapter_fail,
+            "v1_fail_adapter_pass": mcnemar_v1.base_fail_adapter_pass,
+            "discordant": mcnemar_v1.discordant,
+            "method": mcnemar_v1.method,
+            "statistic": mcnemar_v1.statistic,
+            "p_value": mcnemar_v1.p_value,
+        }
+    return summary
 
 
 def run_set(
@@ -314,6 +344,9 @@ def run_set(
     output_dir: Path,
     api_key: str,
     timeout_seconds: float,
+    *,
+    model: str = ADAPTER_MODEL,
+    v1_results_dir: Path | None = None,
 ) -> tuple[dict[str, Any], int]:
     name = config["name"]
     set_dir = output_dir / name
@@ -340,7 +373,9 @@ def run_set(
         if task_id in existing_ids:
             continue
         print(f"[{name}] {number}/{len(tasks)} {task_id}: calling", flush=True)
-        response = call_adapter(api_key, task["prompt"], timeout_seconds)
+        response = call_adapter(
+            api_key, task["prompt"], timeout_seconds, model=model
+        )
         code, extraction_mode = extract_code(response["content"] or "")
         if verify_module is None:
             score = score_core(task, code)
@@ -349,7 +384,7 @@ def run_set(
         saved_score = {key: value for key, value in score.items() if key != "output"}
         record = {
             "task_id": task_id,
-            "model": ADAPTER_MODEL,
+            "model": model,
             "settings": {
                 "temperature": TEMPERATURE,
                 "top_p": TOP_P,
@@ -378,7 +413,13 @@ def run_set(
         )
 
     wall_time = time.monotonic() - set_started
-    summary = compute_summary(config, records, wall_time_seconds=wall_time)
+    summary = compute_summary(
+        config,
+        records,
+        wall_time_seconds=wall_time,
+        model=model,
+        v1_results_dir=v1_results_dir,
+    )
     set_dir.mkdir(parents=True, exist_ok=True)
     summary_path.write_text(
         json.dumps(summary, indent=2, sort_keys=True) + "\n",
@@ -399,6 +440,8 @@ def main(argv: list[str] | None = None) -> int:
         help="Optional subset of set names (default: all six in protocol order).",
     )
     parser.add_argument("--timeout", type=float, default=300.0)
+    parser.add_argument("--model", default=ADAPTER_MODEL)
+    parser.add_argument("--v1-results-dir", type=Path, default=None)
     args = parser.parse_args(argv)
 
     api_key = os.environ.get("FIREWORKS_API_KEY")
@@ -417,7 +460,14 @@ def main(argv: list[str] | None = None) -> int:
     summaries: list[dict[str, Any]] = []
     for config in selected:
         try:
-            summary, _count = run_set(config, args.output_dir, api_key, args.timeout)
+            summary, _count = run_set(
+                config,
+                args.output_dir,
+                api_key,
+                args.timeout,
+                model=args.model,
+                v1_results_dir=args.v1_results_dir,
+            )
         except FatalAPIError as exc:
             print(f"FATAL_API_ERROR set={config['name']} {exc}", flush=True)
             return 3

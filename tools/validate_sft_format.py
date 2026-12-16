@@ -436,6 +436,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--smoke", type=Path, default=DEFAULT_SMOKE)
     parser.add_argument("--card", type=Path, default=DEFAULT_CARD)
     parser.add_argument("--output", type=Path, default=None)
+    parser.add_argument("--expected-rows", type=int, default=None)
+    parser.add_argument(
+        "--skip-smoke",
+        action="store_true",
+        help="Validate only the main dataset, meta, and card.",
+    )
     args = parser.parse_args(argv)
 
     errors: list[str] = []
@@ -443,12 +449,23 @@ def main(argv: list[str] | None = None) -> int:
     if card.get("system_prompt") != SYSTEM_PROMPT:
         errors.append("card system_prompt does not match assembler SYSTEM_PROMPT")
     card_pairs = card.get("pair_count")
-    if card_pairs != 1960:
-        errors.append(f"card pair_count {card_pairs!r} != 1960")
 
     dataset_summary, dataset_errors, dataset_lines = validate_file(
         args.dataset, args.meta, "dataset"
     )
+    errors.extend(dataset_errors)
+    if (
+        args.expected_rows is not None
+        and dataset_summary.get("rows") != args.expected_rows
+    ):
+        errors.append(
+            f"dataset row count {dataset_summary.get('rows')} != {args.expected_rows}"
+        )
+    if card_pairs != dataset_summary.get("rows"):
+        errors.append(
+            f"card pair_count {card_pairs!r} != dataset row count {dataset_summary.get('rows')}"
+        )
+
     meta_rows = [
         json.loads(line)
         for line in args.meta.read_text(encoding="utf-8").splitlines()
@@ -460,20 +477,20 @@ def main(argv: list[str] | None = None) -> int:
         if line != ""
     ]
     meta_by_line = dict(zip(dataset_lines_ordered, meta_rows))
-    smoke_summary, smoke_errors, smoke_lines = validate_file(
-        args.smoke, None, "smoke", meta_by_line=meta_by_line
-    )
-    errors.extend(dataset_errors)
-    errors.extend(smoke_errors)
-    if dataset_summary.get("rows") != 1960:
-        errors.append(f"dataset row count {dataset_summary.get('rows')} != 1960")
-    if smoke_summary.get("rows") != 50:
-        errors.append(f"smoke row count {smoke_summary.get('rows')} != 50")
-    missing_from_dataset = smoke_lines - dataset_lines
-    if missing_from_dataset:
-        errors.append(
-            f"smoke has {len(missing_from_dataset)} rows not present byte-identically in dataset"
+    smoke_summary = None
+    missing_from_dataset: set[str] = set()
+    if not args.skip_smoke:
+        smoke_summary, smoke_errors, smoke_lines = validate_file(
+            args.smoke, None, "smoke", meta_by_line=meta_by_line
         )
+        errors.extend(smoke_errors)
+        if smoke_summary.get("rows") != 50:
+            errors.append(f"smoke row count {smoke_summary.get('rows')} != 50")
+        missing_from_dataset = smoke_lines - dataset_lines
+        if missing_from_dataset:
+            errors.append(
+                f"smoke has {len(missing_from_dataset)} rows not present byte-identically in dataset"
+            )
 
     report = {
         "system_prompt_sha256": sha256_bytes(SYSTEM_PROMPT.encode("utf-8")),
@@ -481,7 +498,11 @@ def main(argv: list[str] | None = None) -> int:
         "card_system_prompt_matches": card.get("system_prompt") == SYSTEM_PROMPT,
         "dataset": dataset_summary,
         "smoke": smoke_summary,
-        "smoke_rows_in_dataset": len(smoke_lines - missing_from_dataset),
+        "smoke_rows_in_dataset": (
+            len(smoke_lines - missing_from_dataset)
+            if smoke_summary is not None
+            else None
+        ),
         "error_count": len(errors),
         "errors": errors,
     }
