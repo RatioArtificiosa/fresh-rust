@@ -2,7 +2,8 @@
 """RAFT round with freshrust-v1 on new seed additions.
 
 For each prompt rendered from the new seed additions, sample up to four
-completions (temperature 0.8, top_p 0.95, max_tokens 8192), verifier-filter
+completions (temperature 0.8, top_p 0.95, max_tokens 8192, reasoning_effort
+high), verifier-filter
 them in env-scrubbed sandboxes (guards clean, compile, hidden tests pass), and
 keep at most one shortest correct completion per prompt. Kept rows are tagged
 source=raft-v1 for the v2 merge pipeline.
@@ -42,7 +43,7 @@ DEFAULT_SAMPLES = 4
 DEFAULT_TEMPERATURE = 0.8
 DEFAULT_TOP_P = 0.95
 DEFAULT_MAX_TOKENS = 8192
-DEFAULT_REASONING_EFFORT = "low"
+DEFAULT_REASONING_EFFORT = "high"
 INPUT_PRICE_PER_M = 0.15
 OUTPUT_PRICE_PER_M = 0.50
 
