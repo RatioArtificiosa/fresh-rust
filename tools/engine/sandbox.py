@@ -15,6 +15,21 @@ from typing import Any
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CRATE_DIR = REPO_ROOT / "crate"
 TOOLCHAIN = "1.100.1"
+SANDBOX_ENV_ALLOWLIST = (
+    "SYSTEMROOT",
+    "WINDIR",
+    "SystemDrive",
+    "COMSPEC",
+    "PATH",
+    "PATHEXT",
+    "TEMP",
+    "TMP",
+    "USERPROFILE",
+    "RUSTUP_HOME",
+    "CARGO_HOME",
+    "NUMBER_OF_PROCESSORS",
+    "PROCESSOR_ARCHITECTURE",
+)
 CURATED_DENY_LINTS = (
     "warnings",
     "unused",
@@ -80,14 +95,25 @@ def _truncate(text: str) -> str:
     return text[:MAX_CAPTURED_CHARS] + "\n... [truncated]"
 
 
+def sandbox_env() -> dict[str, str]:
+    """Return the minimal allowlisted environment for sandbox subprocesses.
+
+    Never copy os.environ: API keys and other parent secrets must not reach
+    model-generated code or the test binaries it builds.
+    """
+    allowed = {name.upper() for name in SANDBOX_ENV_ALLOWLIST}
+    env = {key: value for key, value in os.environ.items() if key.upper() in allowed}
+    env["RUSTUP_TOOLCHAIN"] = TOOLCHAIN
+    env["CARGO_NET_OFFLINE"] = "true"
+    return env
+
+
 def _run(
     args: list[str],
     cwd: Path,
     timeout_seconds: int,
 ) -> tuple[int | None, bool, str, str]:
-    env = os.environ.copy()
-    env["RUSTUP_TOOLCHAIN"] = TOOLCHAIN
-    env["CARGO_NET_OFFLINE"] = "true"
+    env = sandbox_env()
     try:
         completed = subprocess.run(
             args,

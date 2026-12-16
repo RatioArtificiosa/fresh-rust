@@ -30,6 +30,22 @@ sealed held-out set that is never committed.
 5. The LoRA adapter is trained and evaluated against the sealed held-out set.
 6. Reported metrics link to reproducible commands and artifacts.
 
+## Threat model
+
+Candidate Rust code, including model-generated code, is untrusted. Every
+compile and test runs in a fresh throwaway directory with offline Cargo
+(`CARGO_NET_OFFLINE=true`), a fixed `Cargo.toml` and dependency allowlist, and
+`#![forbid(unsafe_code)]`; source and hidden-test inputs have size caps, and
+compile/test subprocesses have wall-clock timeouts. Sandbox subprocesses receive
+only an allowlisted environment (Windows system variables, `PATH`, `TEMP`/`TMP`,
+`USERPROFILE`, `RUSTUP_HOME`, `CARGO_HOME`, processor metadata) plus
+`RUSTUP_TOOLCHAIN=<pinned>` and `CARGO_NET_OFFLINE=true`; the parent environment
+is never copied, so `FIREWORKS_API_KEY` and other secrets are never passed to
+sandboxed builds or test binaries. Residual risk: there is no OS-level isolation
+(such as a container, VM, or restricted user account) on Windows; the sandbox
+relies on the Rust compiler, Cargo flags, resource limits, and environment
+scrubbing rather than kernel isolation.
+
 ## Invariants
 
 - The Rust toolchain is pinned to `1.100.1` in `rust-toolchain.toml`; code uses
