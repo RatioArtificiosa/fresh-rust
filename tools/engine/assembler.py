@@ -7,11 +7,13 @@ import json
 import random
 import re
 from collections import Counter
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from tools.engine.mutator import MutationPair
+from tools.engine.pairs import DirectPair
 from tools.engine.sandbox import (
     ALLOWED_DEPENDENCIES,
     COMPILE_TIMEOUT_SECONDS,
@@ -19,6 +21,8 @@ from tools.engine.sandbox import (
     TEST_TIMEOUT_SECONDS,
     TOOLCHAIN,
 )
+
+PairLike = MutationPair | DirectPair
 
 SYSTEM_PROMPT = (
     "You are a Rust specialist. Write correct, idiomatic, current Rust "
@@ -69,7 +73,7 @@ class EvalSignatures:
 @dataclass(frozen=True)
 class AssemblyResult:
     rows: tuple[dict[str, Any], ...]
-    kept_pairs: tuple[MutationPair, ...]
+    kept_pairs: tuple[PairLike, ...]
     dropped: dict[str, int]
     eval_task_count: int
     token_histogram: dict[str, int]
@@ -167,7 +171,15 @@ def build_assistant_message(pair: MutationPair) -> str:
     )
 
 
-def build_row(pair: MutationPair) -> dict[str, Any]:
+def build_row(pair: PairLike) -> dict[str, Any]:
+    if isinstance(pair, DirectPair):
+        return {
+            "messages": [
+                {"role": "system", "content": SYSTEM_PROMPT},
+                {"role": "user", "content": pair.user_message},
+                {"role": "assistant", "content": pair.assistant_message},
+            ]
+        }
     return {
         "messages": [
             {"role": "system", "content": SYSTEM_PROMPT},
@@ -177,11 +189,13 @@ def build_row(pair: MutationPair) -> dict[str, Any]:
     }
 
 
-def _pair_dedup_text(pair: MutationPair) -> str:
+def _pair_dedup_text(pair: PairLike) -> str:
+    if isinstance(pair, DirectPair):
+        return f"{pair.user_message}\n{pair.target_code}"
     return f"{pair.mutated_code}\n{pair.primary_code}"
 
 
-def _overlaps_eval(pair: MutationPair, eval_signatures: EvalSignatures) -> str | None:
+def _overlaps_eval(pair: PairLike, eval_signatures: EvalSignatures) -> str | None:
     if _sha(pair.target_code) in eval_signatures.code_hashes:
         return "eval_exact_overlap"
     target_shingles = _shingle_set(pair.target_code)
@@ -216,7 +230,7 @@ def _histogram(
     return histogram, max_row
 
 
-def _distribution(pairs: tuple[MutationPair, ...]) -> dict[str, dict[str, int]]:
+def _distribution(pairs: tuple[PairLike, ...]) -> dict[str, dict[str, int]]:
     fields = {
         "category": lambda pair: pair.category,
         "edition": lambda pair: pair.edition,
@@ -233,14 +247,14 @@ def _distribution(pairs: tuple[MutationPair, ...]) -> dict[str, dict[str, int]]:
 
 
 def assemble(
-    pairs: list[MutationPair],
+    pairs: Sequence[PairLike],
     eval_tasks_path: Path,
     shuffle_seed: int,
 ) -> AssemblyResult:
     """Dedup, shuffle, and render final chat rows."""
     eval_signatures = load_eval_signatures(eval_tasks_path)
     dropped: Counter[str] = Counter()
-    kept_pairs: list[MutationPair] = []
+    kept_pairs: list[PairLike] = []
     kept_rows: list[dict[str, Any]] = []
     exact_seen: set[str] = set()
     shingle_sets: list[frozenset[str]] = []

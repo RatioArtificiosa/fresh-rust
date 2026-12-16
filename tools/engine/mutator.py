@@ -47,9 +47,148 @@ ROOT_CAUSES = {
 }
 
 INT_LITERAL_RE = re.compile(r"(?<![\w.])(\d+)(?:_[A-Za-z0-9_]+)?")
-STRING_LITERAL_RE = re.compile(r'"(?:\\.|[^"\\])*"')
 PATH_RE = re.compile(r"\b(std|core|ringbuf)::")
 METHOD_RE = re.compile(r"\.([a-z_][a-z0-9_]*)\s*\(")
+RAW_STRING_START_RE = re.compile(r'(?P<prefix>[bc]?)r(?P<hashes>#*)"')
+
+
+def _scan_normal_string(code: str, quote_index: int) -> int:
+    """Return the index just past the closing quote of a normal string."""
+    index = quote_index + 1
+    length = len(code)
+    while index < length:
+        char = code[index]
+        if char == "\\":
+            index += 2
+            continue
+        if char == '"':
+            return index + 1
+        index += 1
+    return length
+
+
+def _scan_char_literal(code: str, quote_index: int) -> int:
+    """Return the index just past a char literal, or quote_index + 1 if none."""
+    length = len(code)
+    index = quote_index + 1
+    if index >= length:
+        return quote_index + 1
+    if code[index] == "\\":
+        index += 2
+        while index < length and code[index] not in "'\n":
+            index += 1
+        if index < length and code[index] == "'":
+            index += 1
+        return index
+    if index + 1 < length and code[index + 1] == "'":
+        return index + 2
+    return quote_index + 1
+
+
+def _mask_non_code(code: str) -> tuple[str, list[tuple[int, int]]]:
+    """Mask comments, strings, and chars with spaces; return string spans.
+
+    Offsets are preserved so regex matches on the masked text map directly to
+    the original source. The returned spans cover full string literal tokens
+    (including any prefix and quotes) for the string-literal operator.
+    """
+    chars = list(code)
+    length = len(code)
+    strings: list[tuple[int, int]] = []
+
+    def mask(start: int, end: int) -> None:
+        for index in range(start, min(end, length)):
+            if chars[index] != "\n":
+                chars[index] = " "
+
+    index = 0
+    while index < length:
+        if code.startswith("//", index):
+            end = code.find("\n", index)
+            end = length if end == -1 else end
+            mask(index, end)
+            index = end
+            continue
+        if code.startswith("/*", index):
+            depth = 1
+            end = index + 2
+            while end < length and depth:
+                if code.startswith("/*", end):
+                    depth += 1
+                    end += 2
+                elif code.startswith("*/", end):
+                    depth -= 1
+                    end += 2
+                else:
+                    end += 1
+            mask(index, end)
+            index = end
+            continue
+        if code[index] in "rbc":
+            previous_ok = index == 0 or not (
+                code[index - 1].isalnum() or code[index - 1] == "_"
+            )
+            if previous_ok:
+                match = RAW_STRING_START_RE.match(code, index)
+                if match is not None:
+                    end_marker = '"' + match.group("hashes")
+                    end = code.find(end_marker, match.end())
+                    end = length if end == -1 else end + len(end_marker)
+                    strings.append((index, end))
+                    mask(index, end)
+                    index = end
+                    continue
+                if (
+                    code[index] in "bc"
+                    and index + 1 < length
+                    and code[index + 1] == '"'
+                ):
+                    end = _scan_normal_string(code, index + 1)
+                    strings.append((index, end))
+                    mask(index, end)
+                    index = end
+                    continue
+        if code[index] == '"':
+            end = _scan_normal_string(code, index)
+            strings.append((index, end))
+            mask(index, end)
+            index = end
+            continue
+        if code[index] == "'":
+            next_char = code[index + 1] if index + 1 < length else ""
+            if next_char and (next_char.isalpha() or next_char == "_"):
+                # A lifetime such as 'a stays code; a char literal like 'a' is masked.
+                if index + 2 < length and code[index + 2] == "'":
+                    mask(index, index + 3)
+                    index += 3
+                else:
+                    index += 1
+                continue
+            end = _scan_char_literal(code, index)
+            if end > index + 1:
+                mask(index, end)
+                index = end
+            else:
+                index += 1
+            continue
+        if (
+            code[index] == "b"
+            and index + 1 < length
+            and code[index + 1] == "'"
+            and (
+                index == 0 or not (code[index - 1].isalnum() or code[index - 1] == "_")
+            )
+        ):
+            end = _scan_char_literal(code, index + 1)
+            if end > index + 2:
+                mask(index, end)
+                index = end
+            else:
+                index += 1
+            continue
+        index += 1
+    return "".join(chars), strings
+
 
 INJECTED_SNIPPETS = {
     "E0277": (
@@ -238,24 +377,24 @@ def _append_private(code: str, snippet: str) -> str:
 
 
 def _literal_candidates(code: str) -> list[MutationCandidate]:
+    masked, string_spans = _mask_non_code(code)
     candidates: list[MutationCandidate] = []
-    for index, match in enumerate(INT_LITERAL_RE.finditer(code)):
+    for index, match in enumerate(INT_LITERAL_RE.finditer(masked)):
         if index >= 4:
             break
         mutated = code[: match.start()] + "false" + code[match.end() :]
         candidates.append(MutationCandidate("int_literal_to_bool", "E0308", mutated))
-    for index, match in enumerate(STRING_LITERAL_RE.finditer(code)):
-        if index >= 2:
-            break
-        mutated = code[: match.start()] + "0" + code[match.end() :]
+    for index, (start, end) in enumerate(string_spans[:2]):
+        mutated = code[:start] + "0" + code[end:]
         candidates.append(MutationCandidate("string_literal_to_int", "E0308", mutated))
     return candidates
 
 
 def _path_candidates(code: str) -> list[MutationCandidate]:
+    masked, _ = _mask_non_code(code)
     candidates: list[MutationCandidate] = []
     replacements = {"std": "stx", "core": "corx", "ringbuf": "ringbux"}
-    for index, match in enumerate(PATH_RE.finditer(code)):
+    for index, match in enumerate(PATH_RE.finditer(masked)):
         if index >= 2:
             break
         replacement = replacements[match.group(1)]
@@ -265,8 +404,9 @@ def _path_candidates(code: str) -> list[MutationCandidate]:
 
 
 def _method_candidates(code: str) -> list[MutationCandidate]:
+    masked, _ = _mask_non_code(code)
     candidates: list[MutationCandidate] = []
-    for index, match in enumerate(METHOD_RE.finditer(code)):
+    for index, match in enumerate(METHOD_RE.finditer(masked)):
         if index >= 4:
             break
         method = match.group(1)
@@ -337,8 +477,11 @@ def mutate_seed(seed: Seed) -> MutationReport:
     rejections: list[MutationRejection] = []
     seen_codes: set[str] = set()
     attempted = 0
+    allowed = set(seed.mutations) if seed.mutations is not None else None
 
     for index, candidate in enumerate(generate_candidates(seed)):
+        if allowed is not None and candidate.operator not in allowed:
+            continue
         attempted += 1
         digest = hashlib.sha256(candidate.code.encode("utf-8")).hexdigest()
         if digest in seen_codes:

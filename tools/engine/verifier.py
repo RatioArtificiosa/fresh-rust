@@ -33,6 +33,7 @@ class VerificationResult:
     tests_failed: int = 0
     compile_method: str = ""
     diagnostic_text: str = ""
+    broken_diagnostic_text: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -79,11 +80,21 @@ def verify_target(seed: Seed) -> VerificationResult:
         reasons.append(f"target:{label}")
     for label in forbidden_constructs(seed.tests):
         reasons.append(f"tests:{label}")
+    if seed.baseline_code:
+        for label in forbidden_constructs(seed.baseline_code):
+            reasons.append(f"baseline:{label}")
+    if seed.broken_code:
+        for label in forbidden_constructs(seed.broken_code):
+            reasons.append(f"broken:{label}")
     if reasons:
         return VerificationResult(False, tuple(reasons))
 
+    use_cargo = seed.use_cargo
+
     try:
-        compile_result = compile_candidate(seed.code, seed.edition, seed.uses_ringbuf)
+        compile_result = compile_candidate(
+            seed.code, seed.edition, seed.uses_ringbuf, force_cargo=use_cargo
+        )
     except SandboxInputError as exc:
         return VerificationResult(
             False, ("target:sandbox_limit",), diagnostic_text=str(exc)
@@ -100,7 +111,11 @@ def verify_target(seed: Seed) -> VerificationResult:
 
     try:
         test_result = run_hidden_tests(
-            seed.code, seed.tests, seed.edition, seed.uses_ringbuf
+            seed.code,
+            seed.tests,
+            seed.edition,
+            seed.uses_ringbuf,
+            force_cargo=use_cargo,
         )
     except SandboxInputError as exc:
         return VerificationResult(
@@ -120,6 +135,60 @@ def verify_target(seed: Seed) -> VerificationResult:
     if test_result.passed < 1:
         reasons.append("no_tests_executed")
 
+    if seed.baseline_code:
+        try:
+            baseline_result = run_hidden_tests(
+                seed.baseline_code,
+                seed.tests,
+                seed.edition,
+                "ringbuf::" in seed.baseline_code or seed.uses_ringbuf,
+                force_cargo=use_cargo,
+            )
+        except SandboxInputError:
+            reasons.append("baseline_hidden_tests_not_run")
+            baseline_result = None
+        if baseline_result is not None:
+            if baseline_result.timed_out:
+                reasons.append("baseline_hidden_tests_timeout")
+            if baseline_result.passed == 0 and baseline_result.failed == 0:
+                reasons.append("baseline_hidden_tests_not_run")
+            elif baseline_result.failed > 0 or baseline_result.returncode != 0:
+                reasons.append("baseline_hidden_tests_failed")
+            if baseline_result.passed < 1:
+                reasons.append("baseline_no_tests_executed")
+
+    broken_diagnostic_text = ""
+    if seed.broken_code:
+        try:
+            broken_result = compile_candidate(
+                seed.broken_code,
+                seed.edition,
+                "ringbuf::" in seed.broken_code or seed.uses_ringbuf,
+                force_cargo=use_cargo,
+            )
+        except SandboxInputError as exc:
+            return VerificationResult(
+                False,
+                tuple(dict.fromkeys(reasons + ["broken_code:sandbox_limit"])),
+                tests_passed=test_result.passed,
+                tests_failed=test_result.failed,
+                compile_method=compile_result.method,
+                diagnostic_text=test_result.output,
+                broken_diagnostic_text=str(exc),
+            )
+        broken_diagnostic_text = broken_result.diagnostic_text
+        if broken_result.success:
+            reasons.append("broken_code_compiles")
+        else:
+            error_count = sum(
+                1
+                for diagnostic in broken_result.diagnostics
+                if diagnostic.level == "error"
+                and not diagnostic.message.startswith("aborting due to")
+            )
+            if error_count < 2:
+                reasons.append("broken_code_not_multi_error")
+
     return VerificationResult(
         ok=not reasons,
         reasons=tuple(dict.fromkeys(reasons)),
@@ -127,6 +196,7 @@ def verify_target(seed: Seed) -> VerificationResult:
         tests_failed=test_result.failed,
         compile_method=compile_result.method,
         diagnostic_text=test_result.output,
+        broken_diagnostic_text=broken_diagnostic_text,
     )
 
 

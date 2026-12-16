@@ -4,13 +4,22 @@ from __future__ import annotations
 
 import json
 from collections import Counter
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from tools.engine.assembler import AssemblyResult, assemble, build_data_card
-from tools.engine.mutator import MutationPair, MutationReport, mutate_seed
-from tools.engine.seed_loader import SeedLoadReport, load_seed_file
+from tools.engine.assembler import AssemblyResult, PairLike, assemble, build_data_card
+from tools.engine.direct_pairs import (
+    AGENT_CATEGORY,
+    DIRECT_CATEGORIES,
+    agent_pair_from_mutation,
+    build_direct_pair,
+    build_multi_error_pair,
+)
+from tools.engine.mutator import MutationReport, mutate_seed
+from tools.engine.pairs import DirectPair
+from tools.engine.seed_loader import SeedLoadReport, load_seed_file, load_seed_files
 from tools.engine.verifier import VerificationResult, verify_target
 
 
@@ -26,17 +35,26 @@ class PipelineResult:
     data_card: dict[str, Any]
 
 
+def _load_seeds(seeds: Path | Sequence[Path]) -> SeedLoadReport:
+    if isinstance(seeds, (str, Path)):
+        return load_seed_file(Path(seeds))
+    return load_seed_files([Path(item) for item in seeds])
+
+
 def run_pipeline(
-    seeds_path: Path,
+    seeds_path: Path | Sequence[Path],
     eval_tasks_path: Path,
     shuffle_seed: int,
 ) -> PipelineResult:
-    seed_report = load_seed_file(seeds_path)
+    seed_report = _load_seeds(seeds_path)
     verified_ids: list[str] = []
     target_rejections: list[tuple[str, VerificationResult]] = []
     mutation_reports: list[MutationReport] = []
-    pairs: list[MutationPair] = []
+    all_pairs: list[PairLike] = []
+    direct_rejections: list[tuple[str, str]] = []
     rejection_reasons: Counter[str] = Counter()
+    mutation_accepted = 0
+    direct_accepted = 0
 
     for rejection in seed_report.rejected:
         rejection_reasons[f"seed:{rejection.reason}"] += 1
@@ -49,13 +67,46 @@ def run_pipeline(
                 rejection_reasons[reason] += 1
             continue
         verified_ids.append(seed.id)
+
+        if seed.task_kind == "multi_error" and seed.broken_code:
+            try:
+                multi_pair = build_multi_error_pair(
+                    seed, verification.broken_diagnostic_text
+                )
+            except ValueError as exc:
+                reason = f"direct:{exc}"
+                direct_rejections.append((seed.id, str(exc)))
+                rejection_reasons[reason] += 1
+                continue
+            all_pairs.append(multi_pair)
+            direct_accepted += 1
+            continue
+
+        if seed.category in DIRECT_CATEGORIES:
+            try:
+                direct_pair: DirectPair = build_direct_pair(seed)
+            except ValueError as exc:
+                reason = f"direct:{exc}"
+                direct_rejections.append((seed.id, str(exc)))
+                rejection_reasons[reason] += 1
+                continue
+            all_pairs.append(direct_pair)
+            direct_accepted += 1
+            continue
+
         report = mutate_seed(seed)
         mutation_reports.append(report)
-        pairs.extend(report.pairs)
+        mutation_accepted += len(report.pairs)
         for rejection in report.rejections:
             rejection_reasons[f"mutation:{rejection.reason}"] += 1
+        if seed.category == AGENT_CATEGORY:
+            for mutation_pair in report.pairs:
+                all_pairs.append(agent_pair_from_mutation(mutation_pair, seed))
+                direct_accepted += 1
+        else:
+            all_pairs.extend(report.pairs)
 
-    assembly = assemble(pairs, eval_tasks_path, shuffle_seed)
+    assembly = assemble(all_pairs, eval_tasks_path, shuffle_seed)
     for reason, count in assembly.dropped.items():
         rejection_reasons[f"dedup:{reason}"] += count
 
@@ -81,9 +132,16 @@ def run_pipeline(
             }
             for seed_id, result in target_rejections
         ],
+        "direct_pairs": {
+            "accepted": direct_accepted,
+            "rejections": [
+                {"seed_id": seed_id, "reason": reason}
+                for seed_id, reason in direct_rejections
+            ],
+        },
         "mutations": {
             "attempted": mutation_attempted,
-            "accepted": len(pairs),
+            "accepted": mutation_accepted,
             "rejected": sum(mutation_totals.values()),
             "rejection_reasons": dict(sorted(mutation_totals.items())),
             "by_primary_code": dict(sorted(mutation_code_counts.items())),

@@ -272,12 +272,13 @@ def compile_candidate(
     code: str,
     edition: str,
     uses_ringbuf: bool = False,
+    force_cargo: bool = False,
 ) -> CompileResult:
     """Compile one candidate source in a throwaway offline sandbox."""
     _check_size(code, "candidate source")
     sandbox = Path(tempfile.mkdtemp(prefix="freshrust-compile-"))
     try:
-        if uses_ringbuf:
+        if uses_ringbuf or force_cargo:
             return _compile_cargo(code, edition, sandbox)
         return _compile_rustc(code, edition, sandbox)
     finally:
@@ -433,13 +434,14 @@ def run_hidden_tests(
     tests: str,
     edition: str,
     uses_ringbuf: bool = False,
+    force_cargo: bool = False,
 ) -> TestResult:
     """Compile a target and run its hidden tests in a throwaway sandbox."""
     _check_size(code, "candidate source")
     _check_size(tests, "hidden tests")
     sandbox = Path(tempfile.mkdtemp(prefix="freshrust-tests-"))
     try:
-        if uses_ringbuf:
+        if uses_ringbuf or force_cargo:
             return _run_cargo_tests(code, tests, edition, sandbox)
         return _run_rustc_tests(code, tests, edition, sandbox)
     finally:
