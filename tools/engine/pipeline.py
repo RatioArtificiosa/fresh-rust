@@ -13,9 +13,11 @@ from tools.engine.assembler import AssemblyResult, PairLike, assemble, build_dat
 from tools.engine.direct_pairs import (
     AGENT_CATEGORY,
     DIRECT_CATEGORIES,
+    V2_TASK_KINDS,
     agent_pair_from_mutation,
     build_direct_pair,
     build_multi_error_pair,
+    build_v2_pair,
 )
 from tools.engine.mutator import MutationReport, mutate_seed
 from tools.engine.pairs import DirectPair
@@ -79,6 +81,18 @@ def run_pipeline(
                 rejection_reasons[reason] += 1
                 continue
             all_pairs.append(multi_pair)
+            direct_accepted += 1
+            continue
+
+        if seed.task_kind in V2_TASK_KINDS:
+            try:
+                v2_pair = build_v2_pair(seed)
+            except ValueError as exc:
+                reason = f"direct:{exc}"
+                direct_rejections.append((seed.id, str(exc)))
+                rejection_reasons[reason] += 1
+                continue
+            all_pairs.append(v2_pair)
             direct_accepted += 1
             continue
 

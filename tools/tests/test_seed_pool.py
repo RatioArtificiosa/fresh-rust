@@ -10,6 +10,7 @@ from tools.engine.direct_pairs import (
     agent_pair_from_mutation,
     build_direct_pair,
     build_multi_error_pair,
+    build_v2_pair,
 )
 from tools.engine.mutator import mutate_seed
 from tools.engine.pairs import DirectPair
@@ -529,6 +530,43 @@ class MultiErrorTests(unittest.TestCase):
 
         self.assertEqual(len(result.assembly.rows), 1)
         self.assertEqual(result.summary["distribution"]["target"], {"multi_error": 1})
+
+
+class V2PairTests(unittest.TestCase):
+    def test_v2_kind_renders_generation_pair(self) -> None:
+        seed = _seed_obj(
+            category="C",
+            task_kind="v2_pin_drop",
+            spec="Implement a pinned counter future with drop semantics.",
+            notes="Uses Cell and PhantomPinned without unsafe code.",
+        )
+        pair = build_v2_pair(seed)
+
+        self.assertEqual(pair.kind, "v2_pin_drop")
+        self.assertIn("Specification:", pair.user_message)
+        self.assertIn("no unsafe code", pair.user_message)
+        self.assertIn("Uses Cell and PhantomPinned", pair.assistant_message)
+        self.assertEqual(pair.target_code, str(seed.code))
+
+    def test_v2_ringbuf_kind_uses_ringbuf_prompt(self) -> None:
+        seed = _seed_obj(
+            category="D",
+            task_kind="v2_ringbuf_compose",
+            spec="Compose ringbuf with a cancellation guard.",
+            notes="Composes RingBuf with a drop guard.",
+        )
+        pair = build_v2_pair(seed)
+
+        self.assertEqual(pair.kind, "v2_ringbuf_compose")
+        self.assertTrue(pair.user_message.startswith("Use the `ringbuf` crate"))
+        self.assertIn("ringbuf::RingBuf", pair.user_message)
+        self.assertIn("Composes RingBuf with a drop guard.", pair.assistant_message)
+
+    def test_v2_rejects_unknown_kind_and_missing_spec(self) -> None:
+        with self.assertRaises(ValueError):
+            build_v2_pair(_seed_obj(category="C", task_kind="not_v2"))
+        with self.assertRaises(ValueError):
+            build_v2_pair(_seed_obj(category="C", task_kind="v2_pin_drop", spec=""))
 
 
 if __name__ == "__main__":

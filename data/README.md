@@ -50,7 +50,11 @@ Optional fields:
   whose pair shows the broken code and the real compiler output.
 - `runner`: `rustc` or `cargo`; `cargo` runs doctests as part of hidden-test
   verification (used by H-docs seeds).
-- `task_kind`: `tests` or `docs` for category H.
+- `task_kind`: `tests` or `docs` for category H; `multi_error` for
+  multi-error repair seeds (categories A and F); v2 generation kinds
+  `v2_macro_impl`, `v2_fresh_async_const`, `v2_pin_drop`,
+  `v2_coherence_math`, and `v2_ringbuf_compose` (rendered by
+  `build_v2_pair`; the ringbuf kind uses the ringbuf crate prompt).
 - `crate_label`: displayed crate name for integration-test seeds (the sandbox
   compiles the library as `candidate`; the pair renders the label).
 - `notes`: one-line explanation used in assistant messages (required for G).

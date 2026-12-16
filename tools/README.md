@@ -75,7 +75,11 @@ The engine lives in `tools/engine/`:
   from spec, modern Rust, `ringbuf` API use, idiomatic refactor, agent-shaped
   repair transcripts (category F mutations and multi-error seeds), honesty
   ("This compiles — …"), tests/docs, and multi-error repair with the real
-  compiler diagnostics.
+  compiler diagnostics. v2 task kinds (`v2_macro_impl`,
+  `v2_fresh_async_const`, `v2_pin_drop`, `v2_coherence_math`,
+  `v2_ringbuf_compose`) route through `build_v2_pair`; `v2_ringbuf_compose`
+  uses the ringbuf crate prompt, and category A `multi_error` seeds include
+  the specification with their broken code and real diagnostics.
 - `assembler.py` - writes `{"messages": [...]}` chat JSONL with the fixed
   system prompt, exact and near dedup, sealed-eval overlap checks, a recorded
   shuffle seed, and a data card with token histogram and max row.

@@ -10,6 +10,16 @@ from tools.engine.seed_loader import Seed
 DIRECT_CATEGORIES = frozenset({"B", "C", "D", "E", "G", "H"})
 AGENT_CATEGORY = "F"
 
+V2_TASK_KINDS = frozenset(
+    {
+        "v2_macro_impl",
+        "v2_fresh_async_const",
+        "v2_pin_drop",
+        "v2_coherence_math",
+        "v2_ringbuf_compose",
+    }
+)
+
 DEFAULT_NOTES = {
     "generation": "The implementation satisfies the specification using safe, idiomatic edition 2024 Rust.",
     "modern": "The code uses the requested current-Rust feature with safe, idiomatic edition 2024 code.",
@@ -234,6 +244,7 @@ def _multi_error_messages(seed: Seed, broken_diagnostic_text: str) -> tuple[str,
         user = (
             "This Rust code fails to compile with multiple errors. Fix all of them.\n\n"
             "Edition: 2024\n\n"
+            f"Specification:\n{seed.spec.strip()}\n\n"
             "Broken code:\n```rust\n"
             f"{broken}\n"
             "```\n\n"
@@ -265,6 +276,42 @@ def build_multi_error_pair(seed: Seed, broken_diagnostic_text: str) -> DirectPai
         user_message=user,
         assistant_message=assistant,
         mutated_code=seed.broken_code,
+        target_code=seed.code,
+    )
+
+
+def build_v2_pair(seed: Seed) -> DirectPair:
+    """Render one verified v2 generation pair with a v2 task kind."""
+    if not seed.spec.strip():
+        raise ValueError("missing_spec")
+    kind = seed.task_kind
+    if kind not in V2_TASK_KINDS:
+        raise ValueError(f"unsupported_v2_kind:{kind}")
+    if kind == "v2_ringbuf_compose":
+        user, assistant = _ringbuf_messages(seed, seed.spec.strip())
+    else:
+        notes = seed.notes.strip() or (
+            "The implementation satisfies the specification using safe, idiomatic "
+            "edition 2024 Rust."
+        )
+        user = (
+            "Write Rust code that satisfies this specification.\n\n"
+            "Edition: 2024 (stable toolchain, standard library only, no unsafe code).\n\n"
+            f"Specification:\n{seed.spec.strip()}\n\n"
+            "Return the complete implementation in one ```rust block, then explain briefly."
+        )
+        assistant = f"```rust\n{_display(seed.code.strip(), seed)}\n```\n\n{notes}"
+    return DirectPair(
+        id=f"{seed.id}::direct",
+        seed_id=seed.id,
+        edition=seed.edition,
+        category=seed.category,
+        source=seed.source,
+        license=seed.license,
+        kind=kind,
+        user_message=user,
+        assistant_message=assistant,
+        mutated_code=seed.baseline_code or seed.code,
         target_code=seed.code,
     )
 
