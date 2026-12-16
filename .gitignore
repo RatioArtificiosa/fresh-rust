@@ -59,3 +59,30 @@ Thumbs.db
 desktop.ini
 .idea/
 .vscode/
+
+# Hand-authored seed definitions and the non-sealed dev bank are tracked
+# source inputs (not raw dumps); generated chat datasets stay ignored.
+!data/seeds/
+!data/seeds/*.jsonl
+!data/devbank/
+!data/devbank/*.jsonl
+
+# Second sealed evaluation set: never commit
+eval/sealed-hard/
+**/eval/sealed-hard/
+
+# Third sealed evaluation set: never commit
+eval/sealed-extreme/
+**/eval/sealed-extreme/
+
+# Fourth sealed evaluation set: never commit
+eval/sealed-titan/
+**/eval/sealed-titan/
+
+# Fifth sealed evaluation set: never commit
+eval/sealed-abyss/
+**/eval/sealed-abyss/
+
+# Sixth sealed evaluation set: never commit
+eval/sealed-oblivion/
+**/eval/sealed-oblivion/
