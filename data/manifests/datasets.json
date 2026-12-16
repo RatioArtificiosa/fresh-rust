@@ -1,4 +1,15 @@
 {
   "schema_version": 1,
-  "datasets": []
+  "datasets": [
+    {
+      "id": "freshrust-compiler-verified-repairs",
+      "card": "cards/freshrust-compiler-verified-repairs.md",
+      "status": "verified",
+      "splits": {
+        "train": {
+          "records": 1961
+        }
+      }
+    }
+  ]
 }
