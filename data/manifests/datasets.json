@@ -7,9 +7,15 @@
       "status": "verified",
       "splits": {
         "train": {
-          "records": 1960
+          "records": 3460,
+          "source_counts": {
+            "synthetic": 3460
+          },
+          "raft_rows": 0
         }
-      }
+      },
+      "version": "v2:b3d28f2c7a19096d",
+      "chat_sha256": "b3d28f2c7a19096d2fffa7d1f136f7b351bb728a1a38ca25b3f7ce8dcff93d54"
     }
   ]
 }

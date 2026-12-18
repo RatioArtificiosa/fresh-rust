@@ -2,8 +2,8 @@
   "dataset": "freshrust-compiler-verified-repairs",
   "format": "chat-jsonl",
   "system_prompt": "You are a Rust specialist. Write correct, idiomatic, current Rust (edition 2024, stable toolchain). Prefer safe Rust and minimal diffs. State the root cause in one line, give the corrected code, then explain briefly. Never invent APIs; if code already compiles, say so.",
-  "pair_count": 1960,
-  "shuffle_seed": 20261215,
+  "pair_count": 3460,
+  "shuffle_seed": 20261216,
   "verification": {
     "toolchain": "1.100.1",
     "edition": "per-pair from seed metadata",
@@ -69,23 +69,64 @@
           "removed": 0
         }
       }
+    },
+    "v2_merge": {
+      "v1_rows": 1960,
+      "additions_loaded": 1500,
+      "additions_accepted": 1500,
+      "final_rows": 3460,
+      "shuffle_seed": 20261216,
+      "removed_counts": {},
+      "sealed": {
+        "core": {
+          "checked": 1500,
+          "removed": 0,
+          "reasons": {}
+        },
+        "hard": {
+          "checked": 1500,
+          "removed": 0,
+          "reasons": {}
+        },
+        "extreme": {
+          "checked": 1500,
+          "removed": 0,
+          "reasons": {}
+        },
+        "titan": {
+          "checked": 1500,
+          "removed": 0,
+          "reasons": {}
+        },
+        "abyss": {
+          "checked": 1500,
+          "removed": 0,
+          "reasons": {}
+        },
+        "oblivion": {
+          "checked": 1500,
+          "removed": 0,
+          "reasons": {}
+        }
+      },
+      "pipeline_summary": null
     }
   },
   "token_count_method": "regex lexical-token estimate (not model tokenizer)",
   "token_histogram": {
     "0-128": 0,
     "129-256": 205,
-    "257-512": 1194,
-    "513-1024": 528,
-    "1025-2048": 33,
-    "2049-4096": 0,
+    "257-512": 1218,
+    "513-1024": 1240,
+    "1025-2048": 744,
+    "2049-4096": 53,
     "4097+": 0
   },
   "max_row": {
-    "row_index": 1893,
-    "tokens": 1687,
-    "pair_id": "a248::multi",
-    "seed_id": "a248",
+    "row_index": 2465,
+    "tokens": 2846,
+    "pair_id": "ma185::multi",
+    "seed_id": "ma185",
     "edition": "2024",
     "category": "A",
     "primary_code": "none",
@@ -93,23 +134,23 @@
   },
   "distribution": {
     "category": {
-      "A": 622,
-      "B": 310,
+      "A": 1072,
+      "B": 1185,
       "C": 390,
-      "D": 156,
+      "D": 244,
       "E": 97,
       "F": 249,
-      "G": 78,
+      "G": 165,
       "H": 58
     },
     "edition": {
-      "2024": 1960
+      "2024": 3460
     },
     "license": {
-      "MIT": 1960
+      "MIT": 3460
     },
     "source": {
-      "synthetic": 1960
+      "synthetic": 3460
     },
     "primary_code": {
       "E0106": 4,
@@ -125,7 +166,7 @@
       "E0596": 5,
       "E0599": 58,
       "async_send": 7,
-      "none": 1501
+      "none": 3001
     },
     "target": {
       "E0277": 75,
@@ -143,12 +184,17 @@
       "async_send": 7,
       "docs": 24,
       "generation": 310,
-      "honesty": 78,
+      "honesty": 165,
       "modern": 390,
-      "multi_error": 163,
+      "multi_error": 613,
       "refactor": 97,
       "ringbuf_api": 156,
-      "tests": 34
+      "tests": 34,
+      "v2_coherence_math": 175,
+      "v2_fresh_async_const": 250,
+      "v2_macro_impl": 250,
+      "v2_pin_drop": 200,
+      "v2_ringbuf_compose": 88
     },
     "operator": {
       "agent_multi_error": 120,
@@ -156,7 +202,7 @@
       "break_path": 52,
       "docs": 24,
       "generation": 310,
-      "honesty": 78,
+      "honesty": 165,
       "inject_async_send_failure": 7,
       "inject_borrow_conflict": 7,
       "inject_immutable_mut_borrow": 5,
@@ -170,18 +216,26 @@
       "int_literal_to_bool": 118,
       "misspell_method": 58,
       "modern": 390,
-      "multi_error": 163,
+      "multi_error": 613,
       "refactor": 97,
       "ringbuf_api": 156,
       "string_literal_to_int": 102,
-      "tests": 34
+      "tests": 34,
+      "v2_coherence_math": 175,
+      "v2_fresh_async_const": 250,
+      "v2_macro_impl": 250,
+      "v2_pin_drop": 200,
+      "v2_ringbuf_compose": 88
     }
   },
   "rejection_reasons": {
     "dedup:eval_exact_overlap": 7,
     "dedup:near_duplicate": 247,
+    "final_dedup:hard_eval_exact_overlap": 1,
     "mutation:no_coded_diagnostic": 2,
-    "mutation:wrong_error_code": 110,
-    "final_dedup:hard_eval_exact_overlap": 1
-  }
+    "mutation:wrong_error_code": 110
+  },
+  "version": "v2:b3d28f2c7a19096d",
+  "chat_sha256": "b3d28f2c7a19096d2fffa7d1f136f7b351bb728a1a38ca25b3f7ce8dcff93d54",
+  "meta_sha256": "4d23f03244ce2ef85150082d4a8b3f47ae3ede7652c5ac15a66c217c748bf9ee"
 }
