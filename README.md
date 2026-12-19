@@ -51,17 +51,11 @@ by rustup on first use.
 
 ## Prior work
 
-<!-- PLACEHOLDER: Complete before submission. Describe prior work, upstream
-projects, datasets, and references, including what is new in FreshRust. -->
-
-_Prior-work disclosure placeholder._
+None. FreshRust was built during the Fireworks Nexus buildathon, December 14 to 20, 2026. It is not a fork and did not start from a starter project. The base model is GLM 5.3 Flash on Fireworks, and the adapter was trained with LoRA supervised fine tuning on the Fireworks free tier.
 
 ## AI-assistance disclosure
 
-<!-- PLACEHOLDER: Complete before submission. Describe which AI tools were
-used, what they contributed, and how outputs were verified. -->
-
-_AI-assistance disclosure placeholder._
+FreshRust was built with AI assistance under my direction. Grok Build coding agent sessions powered through Fireworks Nexus wrote and checked the data generation, training, and evaluation code, and an AI assistant helped with planning and review. Every training example had to pass the Rust 1.100.1 compiler, clippy, and tests before it counted. The sealed evaluation sets were baselined before training and were never used as training data.
 
 ## License
 
