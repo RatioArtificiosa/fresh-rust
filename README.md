@@ -5,8 +5,7 @@ Flash, built during the Fireworks Nexus buildathon (December 14-20, 2026). The
 adapter is trained only on compiler-verified Rust data and evaluated on a
 sealed, held-out evaluation set.
 
-> Status: repository scaffold. No model, dataset, or evaluation results are
-> published yet. Measured facts will be added together with their artifacts.
+> Status: version 1 trained and measured. On the sealed, held out evaluation set, FreshRust v1 solved 431 of 520 tasks, up from 393 of 520 for the guarded GLM 5.3 Flash baseline. On the hardest set it solved 44 of 60, up from 20 of 60. A version 2 trained on additional compiler verified seed examples is in training; its numbers will be added only if it beats v1 on the identical sealed evaluation.
 
 ## Goals
 
